@@ -1,0 +1,141 @@
+import { useMemo } from 'react';
+import { CheckCircle2, Circle, Clock, AlertCircle, Calendar, CalendarClock, CheckSquare } from 'lucide-react';
+import { usePlanner } from '../../context/PlannerContext';
+import { formatDate, isOverdue, isToday, parseISO } from '../../utils/dates';
+import { Avatar } from '../ui/Avatar';
+import { EmptyState } from '../ui/EmptyState';
+import { PriorityBadge } from '../ui/PriorityBadge';
+import { bucketByDue } from '../../utils/dueGroups';
+import { generateId } from '../../utils/helpers';
+
+function TaskRow({ task, plan, bucket, onTaskClick }) {
+  const { dispatch, state } = usePlanner();
+  const priority = state.priorities[task.priority];
+  const overdue = isOverdue(task.dueDate);
+  const todayDue = task.dueDate && !overdue && isToday(parseISO(task.dueDate));
+
+  return (
+    <div className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/50 rounded-xl group transition-colors cursor-pointer" onClick={() => onTaskClick(task)}>
+      <button onClick={e => {
+        e.stopPropagation();
+        if (task.completed) {
+          dispatch({ type: 'UPDATE_TASK', payload: { id: task.id, completed: false } });
+        } else {
+          // Recurrence-aware complete (handles non-recurring tasks too).
+          dispatch({ type: 'COMPLETE_RECURRING_TASK', payload: { id: task.id, nextId: generateId() } });
+        }
+      }}
+        className="flex-shrink-0 text-gray-300 hover:text-blue-500 transition-colors">
+        {task.completed ? <CheckCircle2 size={18} className="text-green-500" /> : <Circle size={18} />}
+      </button>
+      <div className="flex-1 min-w-0">
+        <p className={`text-sm font-medium ${task.completed ? 'line-through text-gray-400' : 'text-gray-800 dark:text-gray-200'}`}>{task.title}</p>
+        <div className="flex items-center gap-2 mt-0.5">
+          {plan && (
+            <span className="text-[11px] text-gray-400 flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: plan.color }} />
+              {plan.name}
+            </span>
+          )}
+          {bucket && <span className="text-[11px] text-gray-400">· {bucket.name}</span>}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 flex-shrink-0">
+        <PriorityBadge priority={priority} showDot={false} />
+        {task.dueDate && (
+          <span className={`text-[11px] font-medium ${overdue ? 'text-red-500' : todayDue ? 'text-orange-500' : 'text-gray-400'}`}>
+            {formatDate(task.dueDate)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, icon, tasks, plans, buckets, onTaskClick, accent = '' }) {
+  if (tasks.length === 0) return null;
+  return (
+    <div className="mb-6">
+      <div className={`flex items-center gap-2 px-2 mb-2`}>
+        <span className={accent}>{icon}</span>
+        <h3 className={`text-sm font-semibold ${accent || 'text-gray-700 dark:text-gray-300'}`}>{title}</h3>
+        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${accent ? accent + ' bg-current opacity-20' : 'text-gray-500 bg-gray-100 dark:bg-gray-800'}`}>{tasks.length}</span>
+      </div>
+      <div className="space-y-0.5">
+        {tasks.map(t => (
+          <TaskRow key={t.id} task={t} plan={plans[t.planId]} bucket={buckets[t.bucketId]} onTaskClick={onTaskClick} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function MyTasksView({ onTaskClick }) {
+  const { state, applyFilters } = usePlanner();
+  const { tasks, plans, buckets } = state;
+
+  // Respect the global search/filters, and hide tasks whose PLAN is archived
+  // (they're not reachable from the sidebar, so surfacing them here strands
+  // the user on an archived plan when clicked).
+  const allTasks = useMemo(
+    () => applyFilters(Object.values(tasks).filter(t => !t.archived && !plans[t.planId]?.archived)),
+    [tasks, plans, applyFilters]);
+
+  const groups = useMemo(
+    () => bucketByDue(allTasks.filter(t => !t.completed), new Date()),
+    [allTasks]);
+
+  const incompleteCount = groups.overdue.length + groups.today.length + groups.thisWeek.length + groups.later.length + groups.noDate.length;
+
+  const completed = useMemo(() =>
+    allTasks.filter(t => t.completed).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 20),
+    [allTasks]);
+
+  const total = allTasks.length;
+  const doneCount = allTasks.filter(t => t.completed).length;
+  const pct = total ? Math.round((doneCount / total) * 100) : 0;
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      {/* Header */}
+      <div className="px-8 py-6 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">My Tasks</h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400">All tasks across all plans</p>
+        {total > 0 && (
+          <div className="flex items-center gap-3 mt-3">
+            <div className="flex-1 max-w-48 h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-blue-500 to-violet-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
+            </div>
+            <span className="text-sm text-gray-600 dark:text-gray-400 font-medium">{doneCount}/{total} done · {pct}%</span>
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto scrollbar-thin px-8 py-6">
+        {total === 0 ? (
+          <EmptyState
+            icon={CheckSquare}
+            title="No tasks yet"
+            description="Create a plan and start adding tasks to see them here."
+          />
+        ) : (
+          <>
+            {incompleteCount === 0 && (
+              <EmptyState
+                icon={CheckCircle2}
+                title="You're all caught up"
+                description="No incomplete tasks right now — nice work!"
+              />
+            )}
+            <Section title="Overdue" icon={<AlertCircle size={15} />} tasks={groups.overdue} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-red-500" />
+            <Section title="Today" icon={<Clock size={15} />} tasks={groups.today} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-orange-500" />
+            <Section title="This Week" icon={<Calendar size={15} />} tasks={groups.thisWeek} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-blue-500" />
+            <Section title="Later" icon={<CalendarClock size={15} />} tasks={groups.later} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-violet-500" />
+            <Section title="No Due Date" icon={<Circle size={15} />} tasks={groups.noDate} plans={plans} buckets={buckets} onTaskClick={onTaskClick} />
+            <Section title="Completed" icon={<CheckCircle2 size={15} />} tasks={completed} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-green-500" />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

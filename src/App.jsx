@@ -1,0 +1,299 @@
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { PlannerProvider, usePlanner } from './context/PlannerContext';
+import { TopNav } from './components/layout/TopNav';
+import { Sidebar } from './components/layout/Sidebar';
+import { BoardView } from './components/board/BoardView';
+import { GanttView } from './components/gantt/GanttView';
+import { ScheduleView } from './components/schedule/ScheduleView';
+import { MyTasksView } from './components/dashboard/MyTasksView';
+import { ArchivedView } from './components/archived/ArchivedView';
+import { TaskDetail } from './components/task/TaskDetail';
+import { MembersPanel } from './components/members/MembersPanel';
+import { LabelsPanel } from './components/labels/LabelsPanel';
+import { PrioritiesPanel } from './components/priorities/PrioritiesPanel';
+import { PlanStats } from './components/stats/PlanStats';
+import { ToastContainer } from './components/ui/Toast';
+import { ShortcutsHelp } from './components/ui/ShortcutsHelp';
+import { CommandPalette } from './components/ui/CommandPalette';
+import { useToast } from './hooks/useToast';
+import { useReminders } from './hooks/useReminders';
+import { generateId, makeTask, defaultPriorityId } from './utils/helpers';
+import { BUCKET_COLORS, PLAN_COLORS } from './utils/colors';
+import {
+  Plus, Sun, Moon, Users, Tag, Flag, BarChart2, Keyboard, LayoutGrid,
+  GanttChartSquare, Calendar, CheckSquare, Archive, Undo2, Redo2, FileText,
+} from 'lucide-react';
+
+function AppInner() {
+  const { state, dispatch, getBucketsForPlan, saveFailed } = usePlanner();
+  const { currentView, currentPlanId } = state;
+  const [selectedTaskId, setSelectedTaskId] = useState(null);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState(false);
+  const [prioritiesOpen, setPrioritiesOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [remindersOn, setRemindersOn] = useState(() => localStorage.getItem('planner_reminders') === '1');
+  const { toasts, addToast, removeToast } = useToast();
+
+  useReminders(state.tasks, state.plans, remindersOn);
+
+  const toggleReminders = useCallback(async () => {
+    if (remindersOn) {
+      localStorage.setItem('planner_reminders', '0');
+      setRemindersOn(false);
+      addToast('Daily reminders turned off', 'info');
+      return;
+    }
+    if (typeof Notification === 'undefined') {
+      addToast('Notifications are not supported in this browser', 'error');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+      localStorage.setItem('planner_reminders', '1');
+      localStorage.removeItem('planner_reminded_on'); // allow an immediate first summary
+      setRemindersOn(true);
+      addToast("Daily reminders on — you'll get a summary of overdue and due-today tasks", 'success');
+    } else {
+      addToast('Notification permission was denied', 'error');
+    }
+  }, [remindersOn, addToast]);
+
+  // Shared create helpers (used by keyboard shortcuts and the command palette).
+  const createBucket = useCallback(() => {
+    if (!currentPlanId) return;
+    const buckets = getBucketsForPlan(currentPlanId);
+    const id = generateId();
+    const color = BUCKET_COLORS[buckets.length % BUCKET_COLORS.length];
+    dispatch({ type: 'CREATE_BUCKET', payload: { id, planId: currentPlanId, name: 'New Bucket', color, order: buckets.length } });
+    addToast('Bucket created', 'success');
+  }, [currentPlanId, getBucketsForPlan, dispatch, addToast]);
+
+  const createTaskInFirstBucket = useCallback(() => {
+    if (!currentPlanId) return;
+    const buckets = getBucketsForPlan(currentPlanId);
+    if (buckets.length === 0) { addToast('Add a bucket first', 'info'); return; }
+    const tasks = Object.values(state.tasks).filter(t => t.bucketId === buckets[0].id);
+    const id = generateId();
+    dispatch({
+      type: 'CREATE_TASK',
+      payload: makeTask({
+        id, planId: currentPlanId, bucketId: buckets[0].id, title: 'New Task',
+        priority: defaultPriorityId(state.priorities), order: tasks.length,
+      }),
+    });
+    addToast('Task created — click to edit', 'success');
+    setSelectedTaskId(id);
+  }, [currentPlanId, getBucketsForPlan, state.tasks, state.priorities, dispatch, addToast]);
+
+  const createPlan = useCallback(() => {
+    const id = generateId();
+    dispatch({ type: 'CREATE_PLAN', payload: { id, name: 'New Plan', description: '', color: PLAN_COLORS[0].value, createdAt: new Date().toISOString() } });
+    addToast('Plan created', 'success');
+  }, [dispatch, addToast]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const handler = (e) => {
+      const tag = document.activeElement?.tagName;
+      const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setPaletteOpen(o => !o);
+        return;
+      }
+
+      // Escape is handled per-overlay via useEscapeClose (topmost-only), not here.
+
+      if (!editing) {
+        if (e.key === '?') {
+          e.preventDefault();
+          setShortcutsOpen(o => !o);
+          return;
+        }
+        if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          dispatch({ type: e.shiftKey ? 'REDO' : 'UNDO' });
+          return;
+        }
+        // Plain-key shortcuts must not hijack browser chords (Ctrl+N = new
+        // window, Ctrl+B = bookmarks, Alt combos = menus).
+        const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
+        if (plainKey && (e.key === 'n' || e.key === 'N')) {
+          e.preventDefault();
+          if (currentPlanId && currentView === 'board') createTaskInFirstBucket();
+        }
+        if (plainKey && (e.key === 'b' || e.key === 'B')) {
+          e.preventDefault();
+          if (currentPlanId && currentView === 'board') createBucket();
+        }
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [currentPlanId, currentView, dispatch, createTaskInFirstBucket, createBucket]);
+
+  const handleTaskClick = useCallback((task) => {
+    setSelectedTaskId(task.id);
+  }, []);
+
+  const toast = useCallback((msg, type = 'success') => {
+    addToast(msg, type);
+  }, [addToast]);
+
+  // ── URL deep-linking ──────────────────────────────────────────────────
+  // Keep a live ref to state so the hashchange listener (registered once) reads
+  // current values rather than a stale closure.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const buildHash = () => {
+    if (currentView === 'mytasks') return '#/my-tasks';
+    if (currentView === 'archived') return '#/archived';
+    if (currentPlanId) {
+      const v = ['board', 'gantt', 'schedule'].includes(currentView) ? currentView : 'board';
+      return `#/plan/${currentPlanId}/${v}${selectedTaskId ? `/task/${selectedTaskId}` : ''}`;
+    }
+    return '#/';
+  };
+
+  // Hash → app state (on load + browser back/forward).
+  useEffect(() => {
+    const apply = () => {
+      const s = stateRef.current;
+      const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+      if (parts[0] === 'my-tasks') {
+        if (s.currentView !== 'mytasks') dispatch({ type: 'SET_VIEW', payload: 'mytasks' });
+        setSelectedTaskId(null);
+      } else if (parts[0] === 'archived') {
+        if (s.currentView !== 'archived') dispatch({ type: 'SET_VIEW', payload: 'archived' });
+        setSelectedTaskId(null);
+      } else if (parts[0] === 'plan' && s.plans[parts[1]]) {
+        const planChanged = s.currentPlanId !== parts[1];
+        if (planChanged) dispatch({ type: 'SET_CURRENT_PLAN', payload: parts[1] });
+        const v = ['board', 'gantt', 'schedule'].includes(parts[2]) ? parts[2] : 'board';
+        // SET_CURRENT_PLAN resets the view to 'board', so compare against the
+        // view the app will actually have — not the pre-dispatch snapshot —
+        // or deep links like #/plan/X/gantt land on the board.
+        const effectiveView = planChanged ? 'board' : s.currentView;
+        if (effectiveView !== v) dispatch({ type: 'SET_VIEW', payload: v });
+        setSelectedTaskId(parts[3] === 'task' && s.tasks[parts[4]] ? parts[4] : null);
+      }
+    };
+    window.addEventListener('hashchange', apply);
+    if (window.location.hash && window.location.hash !== '#/') apply();
+    return () => window.removeEventListener('hashchange', apply);
+  }, [dispatch]);
+
+  // App state → hash. Skip the first run when a deep link is already present so
+  // the hash → state effect can consume it.
+  const firstHashWrite = useRef(true);
+  useEffect(() => {
+    if (firstHashWrite.current) {
+      firstHashWrite.current = false;
+      if (window.location.hash && window.location.hash !== '#/') return;
+    }
+    const target = buildHash();
+    if (window.location.hash !== target) window.location.hash = target;
+  }, [currentView, currentPlanId, selectedTaskId]);
+
+  // Command palette entries.
+  const paletteEntries = useMemo(() => {
+    const list = [];
+    list.push({ id: 'nav-mytasks', section: 'Go to', label: 'My Tasks', icon: CheckSquare, keywords: 'view', run: () => dispatch({ type: 'SET_VIEW', payload: 'mytasks' }) });
+    list.push({ id: 'nav-archived', section: 'Go to', label: 'Archived', icon: Archive, keywords: 'view', run: () => dispatch({ type: 'SET_VIEW', payload: 'archived' }) });
+    if (currentPlanId) {
+      list.push({ id: 'nav-board', section: 'Go to', label: 'Board', icon: LayoutGrid, run: () => dispatch({ type: 'SET_VIEW', payload: 'board' }) });
+      list.push({ id: 'nav-gantt', section: 'Go to', label: 'Gantt', icon: GanttChartSquare, run: () => dispatch({ type: 'SET_VIEW', payload: 'gantt' }) });
+      list.push({ id: 'nav-schedule', section: 'Go to', label: 'Schedule', icon: Calendar, run: () => dispatch({ type: 'SET_VIEW', payload: 'schedule' }) });
+      list.push({ id: 'cmd-newtask', section: 'Command', label: 'New task', icon: Plus, keywords: 'create add', run: createTaskInFirstBucket });
+      list.push({ id: 'cmd-newbucket', section: 'Command', label: 'New bucket', icon: Plus, keywords: 'create add column', run: createBucket });
+      list.push({ id: 'cmd-stats', section: 'Command', label: 'Plan stats', icon: BarChart2, run: () => setStatsOpen(true) });
+    }
+    list.push({ id: 'cmd-newplan', section: 'Command', label: 'New plan', icon: FileText, keywords: 'create add', run: createPlan });
+    list.push({ id: 'cmd-dark', section: 'Command', label: state.darkMode ? 'Switch to light mode' : 'Switch to dark mode', icon: state.darkMode ? Sun : Moon, keywords: 'theme dark light', run: () => dispatch({ type: 'TOGGLE_DARK' }) });
+    list.push({ id: 'cmd-undo', section: 'Command', label: 'Undo', icon: Undo2, run: () => dispatch({ type: 'UNDO' }) });
+    list.push({ id: 'cmd-redo', section: 'Command', label: 'Redo', icon: Redo2, run: () => dispatch({ type: 'REDO' }) });
+    list.push({ id: 'cmd-members', section: 'Command', label: 'Manage members', icon: Users, run: () => setMembersOpen(true) });
+    list.push({ id: 'cmd-labels', section: 'Command', label: 'Manage labels', icon: Tag, run: () => setLabelsOpen(true) });
+    list.push({ id: 'cmd-priorities', section: 'Command', label: 'Manage priorities', icon: Flag, run: () => setPrioritiesOpen(true) });
+    list.push({ id: 'cmd-shortcuts', section: 'Command', label: 'Keyboard shortcuts', icon: Keyboard, run: () => setShortcutsOpen(true) });
+    Object.values(state.plans).filter(p => !p.archived).forEach(p => {
+      list.push({ id: 'plan-' + p.id, section: 'Plan', label: p.name, icon: FileText, keywords: 'open switch', run: () => dispatch({ type: 'SET_CURRENT_PLAN', payload: p.id }) });
+    });
+    // Skip tasks whose plan is archived (jumping there would strand the user
+    // on a plan the sidebar no longer shows), and don't reset the current plan
+    // (SET_CURRENT_PLAN wipes view + filters) when the task is already on it.
+    Object.values(state.tasks).filter(t => !t.archived && !state.plans[t.planId]?.archived).forEach(t => {
+      const plan = state.plans[t.planId];
+      list.push({ id: 'task-' + t.id, section: 'Task', label: t.title, keywords: plan ? plan.name : '', run: () => {
+        if (t.planId !== stateRef.current.currentPlanId) dispatch({ type: 'SET_CURRENT_PLAN', payload: t.planId });
+        setSelectedTaskId(t.id);
+      } });
+    });
+    return list;
+    // Depend on the slices the entries actually read — depending on `state`
+    // rebuilt every entry object + closure on EVERY dispatch (each keystroke).
+  }, [state.plans, state.tasks, state.darkMode, currentPlanId, createTaskInFirstBucket, createBucket, createPlan, dispatch]);
+
+  return (
+    <div className="flex flex-col h-screen bg-gray-50 dark:bg-gray-950 overflow-hidden">
+      <TopNav onMembersOpen={() => setMembersOpen(true)} onStatsOpen={() => setStatsOpen(true)} onMenuClick={() => setMobileSidebarOpen(true)} onShortcutsOpen={() => setShortcutsOpen(true)} onLabelsOpen={() => setLabelsOpen(true)} onPrioritiesOpen={() => setPrioritiesOpen(true)} remindersOn={remindersOn} onToggleReminders={toggleReminders} toast={toast} />
+
+      {saveFailed && (
+        <div role="alert" className="flex-shrink-0 bg-red-600 text-white text-sm px-4 py-1.5 text-center">
+          Changes aren't being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
+        </div>
+      )}
+
+      <div className="flex flex-1 overflow-hidden">
+        <Sidebar toast={toast} mobileOpen={mobileSidebarOpen} onClose={() => setMobileSidebarOpen(false)} />
+
+        <main className="flex-1 overflow-hidden bg-white dark:bg-gray-900">
+          {currentView === 'mytasks' ? (
+            <MyTasksView onTaskClick={handleTaskClick} />
+          ) : currentView === 'archived' ? (
+            <ArchivedView toast={toast} />
+          ) : currentView === 'gantt' && currentPlanId ? (
+            <GanttView onTaskClick={handleTaskClick} />
+          ) : currentView === 'schedule' && currentPlanId ? (
+            <ScheduleView onTaskClick={handleTaskClick} />
+          ) : (
+            <BoardView onTaskClick={handleTaskClick} toast={toast} />
+          )}
+        </main>
+      </div>
+
+      {/* Task detail */}
+      {selectedTaskId && (
+        <TaskDetail taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} toast={toast} />
+      )}
+
+      {/* Modals */}
+      <MembersPanel open={membersOpen} onClose={() => setMembersOpen(false)} toast={toast} />
+      <LabelsPanel open={labelsOpen} onClose={() => setLabelsOpen(false)} toast={toast} />
+      <PrioritiesPanel open={prioritiesOpen} onClose={() => setPrioritiesOpen(false)} toast={toast} />
+      <PlanStats open={statsOpen} onClose={() => setStatsOpen(false)} />
+      <ShortcutsHelp open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} entries={paletteEntries} />
+
+      {/* Toasts */}
+      <ToastContainer toasts={toasts} onRemove={removeToast} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <PlannerProvider>
+        <AppInner />
+      </PlannerProvider>
+    </ErrorBoundary>
+  );
+}

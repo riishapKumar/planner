@@ -1,0 +1,559 @@
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import {
+  DndContext, DragOverlay, PointerSensor, KeyboardSensor, useSensor, useSensors,
+  closestCorners,
+} from '@dnd-kit/core';
+import { arrayMove, SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { Plus, Filter, FilterX, X, LayoutGrid, Download, FilePlus, ArrowDownWideNarrow, CheckCircle2, Archive, Trash2, MoreHorizontal, Check } from 'lucide-react';
+import { usePlanner } from '../../context/PlannerContext';
+import { generateId } from '../../utils/helpers';
+import { today, toISODate } from '../../utils/dates';
+import { BUCKET_COLORS, PLAN_COLORS } from '../../utils/colors';
+import { buildPlanBundle, downloadPlanBundle, validatePlanBundle, transformPlanBundle } from '../../utils/planTransfer';
+import { BucketColumn } from './BucketColumn';
+import { TaskCardOverlay } from './TaskCard';
+import { ViewSwitcher } from '../ui/ViewSwitcher';
+import { Avatar } from '../ui/Avatar';
+import { EmptyState } from '../ui/EmptyState';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { DatePicker } from '../ui/DatePicker';
+
+function FilterPanel({ onClose }) {
+  const { state, dispatch, getPriorities } = usePlanner();
+  const { filters, members, labels } = state;
+
+  const toggleArr = (key, val) => {
+    const arr = filters[key] || [];
+    dispatch({ type: 'SET_FILTER', payload: { [key]: arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val] } });
+  };
+
+  const memberList = Object.values(members);
+  const priorityList = getPriorities();
+  const labelList = Object.values(labels);
+
+  // One-click filter presets (each replaces the whole filter set).
+  const presetBase = { search: '', priorities: [], assigneeIds: [], labelIds: [], dueDateStart: null, dueDateEnd: null, completionStatus: 'all' };
+  const isoOffset = (ms) => toISODate(new Date(Date.now() + ms));
+  const topPriority = priorityList[0]?.id;
+  const presets = [
+    { label: 'Overdue', filters: { ...presetBase, completionStatus: 'incomplete', dueDateEnd: isoOffset(-864e5) } },
+    { label: 'Due this week', filters: { ...presetBase, completionStatus: 'incomplete', dueDateStart: today(), dueDateEnd: isoOffset(7 * 864e5) } },
+    { label: 'Unassigned', filters: { ...presetBase, assigneeIds: [null] } },
+    ...(topPriority ? [{ label: 'High priority', filters: { ...presetBase, priorities: [topPriority] } }] : []),
+  ];
+
+  return (
+    <div className="absolute top-10 left-0 z-30 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-4 w-72 animate-fade-in">
+      <div className="flex items-center justify-between mb-4">
+        <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">Filters</span>
+        <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={14} /></button>
+      </div>
+
+      {/* Quick filters */}
+      <div className="mb-4">
+        <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Quick filters</p>
+        <div className="flex flex-wrap gap-1.5">
+          {presets.map(p => (
+            <button key={p.label} onClick={() => dispatch({ type: 'SET_FILTER', payload: p.filters })}
+              className="px-2.5 py-1 rounded-full text-xs font-medium border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:border-blue-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Priority */}
+      <div className="mb-4">
+        <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Priority</p>
+        <div className="flex flex-wrap gap-1.5">
+          {priorityList.map(p => {
+            const sel = filters.priorities?.includes(p.id);
+            return (
+              <button key={p.id} onClick={() => toggleArr('priorities', p.id)}
+                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${sel ? 'ring-1' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700'}`}
+                style={sel ? { backgroundColor: p.color + '22', color: p.color, borderColor: p.color } : undefined}>
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Assignee */}
+      {memberList.length > 0 && (
+        <div className="mb-4">
+          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Assignee</p>
+          <div className="flex flex-wrap gap-2">
+            {memberList.map(m => (
+              <button key={m.id} onClick={() => toggleArr('assigneeIds', m.id)}
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-xs border transition-all ${filters.assigneeIds?.includes(m.id) ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-300 text-blue-700 dark:text-blue-400' : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>
+                <Avatar name={m.name} color={m.color} size="xs" />
+                {m.name.split(' ')[0]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Labels */}
+      {labelList.length > 0 && (
+        <div className="mb-4">
+          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Labels</p>
+          <div className="flex flex-wrap gap-1.5">
+            {labelList.map(l => (
+              <button key={l.id} onClick={() => toggleArr('labelIds', l.id)}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${filters.labelIds?.includes(l.id) ? 'ring-1 ring-offset-1' : 'opacity-70'}`}
+                style={{ backgroundColor: filters.labelIds?.includes(l.id) ? l.color + '30' : 'transparent', borderColor: l.color, color: l.color }}>
+                {l.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Due date range */}
+      <div className="mb-4">
+        <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Due date</p>
+        <div className="grid grid-cols-2 gap-2">
+          <DatePicker value={filters.dueDateStart} onChange={v => dispatch({ type: 'SET_FILTER', payload: { dueDateStart: v } })} placeholder="From" />
+          <DatePicker value={filters.dueDateEnd} onChange={v => dispatch({ type: 'SET_FILTER', payload: { dueDateEnd: v } })} placeholder="To" />
+        </div>
+      </div>
+
+      {/* Status */}
+      <div className="mb-4">
+        <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Status</p>
+        <div className="flex gap-1.5">
+          {['all', 'incomplete', 'completed'].map(s => (
+            <button key={s} onClick={() => dispatch({ type: 'SET_FILTER', payload: { completionStatus: s } })}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize border transition-all ${filters.completionStatus === s ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700'}`}>
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
+        <button onClick={() => { dispatch({ type: 'CLEAR_FILTERS' }); onClose(); }} className="w-full text-center text-sm text-red-500 hover:text-red-700 font-medium py-1 transition-colors">
+          Clear all filters
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function BoardView({ onTaskClick, toast }) {
+  const { state, dispatch, getBucketsForPlan, getTasksForBucket, applyFilters, hasActiveFilters } = usePlanner();
+  const { currentPlanId, currentView, plans } = state;
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [activeTask, setActiveTask] = useState(null);
+  const [sortBy, setSortBy] = useState('manual');
+  const [boardMenuOpen, setBoardMenuOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const planFileRef = useRef(null);
+
+  // Clear selection when switching plans.
+  useEffect(() => { setSelectedIds(new Set()); }, [currentPlanId]);
+
+  const selectionActive = selectedIds.size > 0;
+  const toggleSelect = useCallback((id) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }, []);
+  const clearSelection = () => setSelectedIds(new Set());
+
+  const bulkApply = (fields, msg) => {
+    dispatch({ type: 'BULK_UPDATE_TASKS', payload: { ids: [...selectedIds], fields } });
+    toast(msg, 'success');
+    clearSelection();
+  };
+  // Complete goes through the recurrence-aware action so bulk-completing a
+  // recurring task spawns its next occurrence, same as single complete.
+  const bulkComplete = () => {
+    dispatch({ type: 'BULK_COMPLETE_TASKS', payload: { entries: [...selectedIds].map(id => ({ id, nextId: generateId() })) } });
+    toast(`${selectedIds.size} task(s) completed`, 'success');
+    clearSelection();
+  };
+  // Move assigns fresh order values appended to the target bucket — writing
+  // only bucketId would leave source-bucket orders colliding with the target's.
+  const bulkMove = (bucketId) => {
+    const targetCount = (allTasksByBucket[bucketId] || []).length;
+    dispatch({ type: 'REORDER_TASKS', payload: [...selectedIds].map((id, i) => ({ id, order: targetCount + i, bucketId })) });
+    toast(`${selectedIds.size} task(s) moved`, 'success');
+    clearSelection();
+  };
+  const bulkDelete = () => {
+    dispatch({ type: 'BULK_DELETE_TASKS', payload: { ids: [...selectedIds] } });
+    toast(`${selectedIds.size} task(s) deleted`, 'info');
+    clearSelection();
+    setBulkDeleteOpen(false);
+  };
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const buckets = useMemo(() => getBucketsForPlan(currentPlanId), [getBucketsForPlan, currentPlanId]);
+  const allTasksByBucket = useMemo(
+    () => Object.fromEntries(buckets.map(b => [b.id, getTasksForBucket(b.id)])),
+    [buckets, getTasksForBucket]);
+
+  // Filter + sort each bucket ONCE per relevant change (previously recomputed
+  // twice per bucket on every render — once for the empty-state count, once
+  // for the columns).
+  const filteredByBucket = useMemo(() => {
+    const sortTasks = (tasks) => {
+      if (sortBy === 'manual') return tasks;
+      const arr = [...tasks];
+      if (sortBy === 'priority') {
+        const ord = (t) => state.priorities[t.priority]?.order ?? 999;
+        arr.sort((a, b) => ord(a) - ord(b));
+      } else if (sortBy === 'dueDate') {
+        arr.sort((a, b) => (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99'));
+      } else if (sortBy === 'title') {
+        arr.sort((a, b) => a.title.localeCompare(b.title));
+      }
+      return arr;
+    };
+    return Object.fromEntries(buckets.map(b => [b.id, sortTasks(applyFilters(allTasksByBucket[b.id] || []))]));
+  }, [buckets, allTasksByBucket, applyFilters, sortBy, state.priorities]);
+
+  const getFilteredTasksForBucket = (bucketId) => filteredByBucket[bucketId] || [];
+
+  const handleDragStart = ({ active }) => {
+    if (active.data.current?.type === 'task') setActiveTask(active.data.current.task);
+  };
+
+  const handleDragEnd = ({ active, over }) => {
+    setActiveTask(null);
+    if (!over) return;
+
+    const activeData = active.data.current;
+
+    // Bucket reordering
+    if (activeData?.type === 'bucket') {
+      const overBucketId = over.data.current?.type === 'bucket' ? over.id : over.data.current?.task?.bucketId;
+      if (!overBucketId || overBucketId === active.id) return;
+      const oldIdx = buckets.findIndex(b => b.id === active.id);
+      const newIdx = buckets.findIndex(b => b.id === overBucketId);
+      if (oldIdx === -1 || newIdx === -1 || oldIdx === newIdx) return;
+      const reordered = arrayMove(buckets, oldIdx, newIdx);
+      dispatch({ type: 'REORDER_BUCKETS', payload: reordered.map(b => b.id) });
+      toast('Bucket moved', 'success');
+      return;
+    }
+
+    if (activeData?.type !== 'task') return;
+
+    const taskId = active.id;
+    const overData = over.data.current;
+
+    let targetBucketId;
+
+    if (overData?.type === 'task') {
+      const overTask = overData.task;
+      targetBucketId = overTask.bucketId;
+      const bucketTasks = allTasksByBucket[targetBucketId] || [];
+
+      if (overTask.bucketId === activeData.task.bucketId) {
+        const oldIdx = bucketTasks.findIndex(t => t.id === taskId);
+        const newIdx = bucketTasks.findIndex(t => t.id === over.id);
+        if (oldIdx === newIdx) return;
+        const reordered = arrayMove(bucketTasks, oldIdx, newIdx);
+        dispatch({ type: 'REORDER_TASKS', payload: reordered.map((t, i) => ({ id: t.id, order: i, bucketId: t.bucketId })) });
+        return;
+      } else {
+        const newBucketTasks = [...bucketTasks];
+        const overIdx = newBucketTasks.findIndex(t => t.id === over.id);
+        newBucketTasks.splice(overIdx, 0, { id: taskId });
+        dispatch({ type: 'REORDER_TASKS', payload: [
+          { id: taskId, order: overIdx, bucketId: targetBucketId },
+          ...newBucketTasks.filter(t => t.id !== taskId).map((t, i) => ({ id: t.id, order: i >= overIdx ? i + 1 : i, bucketId: targetBucketId })),
+        ]});
+        toast('Task moved', 'success');
+        return;
+      }
+    }
+
+    if (overData?.type === 'bucket' || over.id !== active.id) {
+      const overBucketId = overData?.type === 'bucket' ? over.id : overData?.task?.bucketId || over.id;
+      if (overBucketId && overBucketId !== activeData.task.bucketId) {
+        const bucketTasks = allTasksByBucket[overBucketId] || [];
+        dispatch({ type: 'REORDER_TASKS', payload: [{ id: taskId, order: bucketTasks.length, bucketId: overBucketId }] });
+        toast('Task moved', 'success');
+      }
+    }
+  };
+
+  const handleAddBucket = () => {
+    const id = generateId();
+    const color = BUCKET_COLORS[buckets.length % BUCKET_COLORS.length];
+    dispatch({ type: 'CREATE_BUCKET', payload: { id, planId: currentPlanId, name: 'New Bucket', color, order: buckets.length } });
+    toast('Bucket created', 'success');
+  };
+
+  const handleCreateFirstPlan = () => {
+    dispatch({ type: 'CREATE_PLAN', payload: { id: generateId(), name: 'My First Plan', description: '', color: PLAN_COLORS[0].value, createdAt: new Date().toISOString() } });
+    toast('Plan created', 'success');
+  };
+
+  const handleExportPlan = () => {
+    downloadPlanBundle(buildPlanBundle(state, currentPlanId), plans[currentPlanId].name);
+    toast('Plan exported', 'success');
+  };
+
+  const handleImportPlan = async (e) => {
+    const file = e.target.files[0];
+    if (planFileRef.current) planFileRef.current.value = '';
+    if (!file) return;
+    let bundle;
+    try {
+      bundle = JSON.parse(await file.text());
+    } catch {
+      toast("Couldn't read that file.", 'error');
+      return;
+    }
+    if (!validatePlanBundle(bundle)) {
+      toast("That file isn't a valid plan export.", 'error');
+      return;
+    }
+    const transformed = transformPlanBundle(bundle, generateId);
+    dispatch({ type: 'IMPORT_PLAN', payload: transformed });
+    toast(`Imported "${transformed.plan.name}" as a new plan`, 'success');
+  };
+
+  const activeFilters = hasActiveFilters();
+  const totalFiltered = buckets.reduce((n, b) => n + getFilteredTasksForBucket(b.id).length, 0);
+  const filterCount = [
+    ...(state.filters.priorities || []),
+    ...(state.filters.assigneeIds || []),
+    ...(state.filters.labelIds || []),
+    ...(state.filters.completionStatus !== 'all' ? [1] : []),
+    ...(state.filters.dueDateStart ? [1] : []),
+    ...(state.filters.dueDateEnd ? [1] : []),
+  ].length;
+
+  if (!currentPlanId || !plans[currentPlanId]) {
+    const noPlans = Object.keys(plans).length === 0;
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        {noPlans ? (
+          <EmptyState
+            icon={LayoutGrid}
+            title="Welcome to Planner"
+            description="Create your first plan to start organizing work into buckets, boards, and timelines."
+            action={{ label: 'Create your first plan', icon: Plus, onClick: handleCreateFirstPlan }}
+          />
+        ) : (
+          <EmptyState
+            icon={LayoutGrid}
+            title="No plan selected"
+            description="Select a plan from the sidebar to view its board."
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Toolbar */}
+      <div className="flex items-center flex-wrap gap-x-3 gap-y-2 px-6 py-3 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
+        <ViewSwitcher />
+
+        <div className="relative">
+          <button
+            onClick={() => setFilterOpen(o => !o)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${activeFilters ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-300 text-blue-700 dark:text-blue-400' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-300 bg-white dark:bg-gray-800'}`}
+          >
+            <Filter size={13} />
+            Filter
+            {filterCount > 0 && <span className="bg-blue-600 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px]">{filterCount}</span>}
+          </button>
+          {filterOpen && <FilterPanel onClose={() => setFilterOpen(false)} />}
+        </div>
+
+        {/* Sort (desktop; on mobile it's in the board ⋯ menu) */}
+        <div className="hidden sm:flex items-center gap-1.5">
+          <ArrowDownWideNarrow size={13} className="text-gray-400" />
+          <select
+            value={sortBy}
+            onChange={e => setSortBy(e.target.value)}
+            aria-label="Sort tasks"
+            className="text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+          >
+            <option value="manual">Manual order</option>
+            <option value="priority">Priority</option>
+            <option value="dueDate">Due date</option>
+            <option value="title">Title</option>
+          </select>
+        </div>
+
+        {/* Active filter chips */}
+        {activeFilters && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(state.filters.priorities || []).map(p => (
+              <span key={p} className="flex items-center gap-1 px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full text-xs">
+                {state.priorities[p]?.name}
+                <button onClick={() => dispatch({ type: 'SET_FILTER', payload: { priorities: state.filters.priorities.filter(x => x !== p) } })}><X size={10} /></button>
+              </span>
+            ))}
+            {state.filters.completionStatus !== 'all' && (
+              <span className="flex items-center gap-1 px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full text-xs capitalize">
+                {state.filters.completionStatus}
+                <button onClick={() => dispatch({ type: 'SET_FILTER', payload: { completionStatus: 'all' } })}><X size={10} /></button>
+              </span>
+            )}
+            <button onClick={() => dispatch({ type: 'CLEAR_FILTERS' })} className="text-xs text-gray-400 hover:text-red-500 transition-colors">Clear all</button>
+          </div>
+        )}
+
+        {/* Per-plan export / import (desktop buttons) */}
+        <div className="ml-auto hidden sm:flex items-center gap-2">
+          <button
+            onClick={handleExportPlan}
+            title="Export this plan to a file"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-gray-600 bg-white dark:bg-gray-800 transition-all"
+          >
+            <Download size={13} /> Export plan
+          </button>
+          <button
+            onClick={() => planFileRef.current?.click()}
+            title="Import a plan file as a new plan"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-gray-600 bg-white dark:bg-gray-800 transition-all"
+          >
+            <FilePlus size={13} /> Import plan
+          </button>
+        </div>
+
+        {/* Mobile: board overflow (sort + per-plan export/import) */}
+        <div className="ml-auto sm:hidden relative">
+          <button onClick={() => setBoardMenuOpen(o => !o)} aria-label="Board options" aria-haspopup="menu" aria-expanded={boardMenuOpen}
+            className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800">
+            <MoreHorizontal size={16} />
+          </button>
+          {boardMenuOpen && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
+              <div className="absolute right-0 top-10 z-20 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 py-1 min-w-48 animate-fade-in">
+                <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Sort by</p>
+                {[['manual', 'Manual order'], ['priority', 'Priority'], ['dueDate', 'Due date'], ['title', 'Title']].map(([v, l]) => (
+                  <button key={v} onClick={() => { setSortBy(v); setBoardMenuOpen(false); }}
+                    className={`w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${sortBy === v ? 'text-blue-600 dark:text-blue-400 font-medium' : 'text-gray-700 dark:text-gray-300'}`}>
+                    {l} {sortBy === v && <Check size={14} />}
+                  </button>
+                ))}
+                <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+                <button onClick={() => { handleExportPlan(); setBoardMenuOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                  <Download size={14} className="text-gray-400" /> Export plan
+                </button>
+                <button onClick={() => { planFileRef.current?.click(); setBoardMenuOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                  <FilePlus size={14} className="text-gray-400" /> Import plan
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <input ref={planFileRef} type="file" accept=".json" className="hidden" onChange={handleImportPlan} />
+      </div>
+
+      {/* Board */}
+      {buckets.length === 0 ? (
+        <div className="flex-1 flex items-center justify-center">
+          <EmptyState
+            icon={LayoutGrid}
+            title="No buckets yet"
+            description="Buckets are columns that hold your tasks. Add your first bucket to get started."
+            action={{ label: 'Add bucket', icon: Plus, onClick: handleAddBucket }}
+          />
+        </div>
+      ) : activeFilters && totalFiltered === 0 ? (
+        <div className="flex-1 flex items-center justify-center">
+          <EmptyState
+            icon={FilterX}
+            title="No tasks match your filters"
+            description="Try adjusting or clearing your filters to see tasks."
+            action={{ label: 'Clear filters', icon: X, onClick: () => dispatch({ type: 'CLEAR_FILTERS' }) }}
+          />
+        </div>
+      ) : (
+        <div className="flex-1 overflow-x-auto overflow-y-hidden scrollbar-thin">
+          <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+            <div className="flex gap-4 p-6 h-full items-start min-w-max">
+              <SortableContext items={buckets.map(b => b.id)} strategy={horizontalListSortingStrategy}>
+                {buckets.map(bucket => (
+                  <div key={bucket.id} className="group">
+                    <BucketColumn
+                      bucket={bucket}
+                      tasks={getFilteredTasksForBucket(bucket.id)}
+                      onTaskClick={onTaskClick}
+                      toast={toast}
+                      selectedIds={selectedIds}
+                      onToggleSelect={toggleSelect}
+                      selectionActive={selectionActive}
+                    />
+                  </div>
+                ))}
+              </SortableContext>
+
+              {/* Add bucket */}
+              <button onClick={handleAddBucket}
+                className="flex-shrink-0 w-72 h-12 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:border-blue-400 hover:text-blue-500 transition-all text-sm font-medium">
+                <Plus size={16} /> Add Bucket
+              </button>
+            </div>
+
+            <DragOverlay>
+              {activeTask && <TaskCardOverlay task={activeTask} />}
+            </DragOverlay>
+          </DndContext>
+        </div>
+      )}
+
+      {/* Bulk action bar */}
+      {selectionActive && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 animate-fade-in">
+          <span className="text-sm font-medium px-1">{selectedIds.size} selected</span>
+          <div className="w-px h-5 bg-gray-200 dark:bg-gray-700" />
+          <button onClick={bulkComplete}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+            <CheckCircle2 size={14} /> Complete
+          </button>
+          <button onClick={() => bulkApply({ archived: true }, `${selectedIds.size} task(s) archived`)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+            <Archive size={14} /> Archive
+          </button>
+          <select
+            value=""
+            onChange={e => { if (e.target.value) bulkMove(e.target.value); }}
+            aria-label="Move selected tasks to bucket"
+            className="text-xs font-medium rounded-lg bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-white px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+          >
+            <option value="">Move to…</option>
+            {buckets.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+          <button onClick={() => setBulkDeleteOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors">
+            <Trash2 size={14} /> Delete
+          </button>
+          <div className="w-px h-5 bg-gray-200 dark:bg-gray-700" />
+          <button onClick={clearSelection} aria-label="Clear selection" className="p-1.5 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={bulkDeleteOpen} onClose={() => setBulkDeleteOpen(false)} onConfirm={bulkDelete}
+        title="Delete selected tasks?"
+        message={`${selectedIds.size} task(s) will be permanently deleted. This can be undone with Ctrl+Z.`}
+      />
+    </div>
+  );
+}

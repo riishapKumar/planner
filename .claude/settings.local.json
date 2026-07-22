@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm create *)",
+      "PowerShell($env:PATH)",
+      "PowerShell(Get-ChildItem \"C:\\\\Users\\\\steve\" -Force -ErrorAction SilentlyContinue | Where-Object {$_.Name -match \"node|nvm|fnm\"} | Select-Object Name, FullName)"
+    ]
+  }
+}

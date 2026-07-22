@@ -1,0 +1,625 @@
+import { useState, useEffect, useRef } from 'react';
+import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, User, Edit3, PenLine, Archive, Copy } from 'lucide-react';
+import { usePlanner } from '../../context/PlannerContext';
+import { LABEL_COLORS } from '../../utils/colors';
+import { formatDateFull } from '../../utils/dates';
+import { generateId, checklistProgress } from '../../utils/helpers';
+import { Avatar } from '../ui/Avatar';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { DatePicker } from '../ui/DatePicker';
+import { CustomSelect } from '../ui/CustomSelect';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
+
+function LabelChip({ label, onRemove }) {
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-white" style={{ backgroundColor: label.color }}>
+      {label.name}
+      {onRemove && (
+        <button onClick={onRemove} className="hover:opacity-70 ml-0.5"><X size={10} /></button>
+      )}
+    </span>
+  );
+}
+
+function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(item.text);
+  const inputRef = useRef(null);
+
+  useEffect(() => { if (editing) inputRef.current?.focus(); }, [editing]);
+
+  const submit = () => {
+    if (val.trim()) onEdit(val.trim());
+    setEditing(false);
+  };
+
+  return (
+    <div className="flex items-center gap-2 py-1 group/item">
+      <button onClick={() => onToggle(!item.completed)} className="flex-shrink-0 text-gray-400 hover:text-blue-600 transition-colors">
+        {item.completed
+          ? <CheckCircle2 size={16} className="text-green-500" />
+          : <Circle size={16} className="text-gray-300 hover:text-blue-400" />}
+      </button>
+      {editing ? (
+        <input ref={inputRef} value={val} onChange={e => setVal(e.target.value)}
+          onBlur={submit} onKeyDown={e => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') { e.stopPropagation(); setEditing(false); } }}
+          className="flex-1 text-sm px-1 py-0.5 rounded border border-blue-400 focus:outline-none bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+        />
+      ) : (
+        <span onClick={() => setEditing(true)} className={`flex-1 text-sm cursor-text ${item.completed ? 'line-through text-gray-400 dark:text-gray-500' : 'text-gray-700 dark:text-gray-300'}`}>
+          {item.text}
+        </span>
+      )}
+      <button onClick={onDelete} className="opacity-0 group-hover/item:opacity-100 text-gray-300 hover:text-red-500 transition-all">
+        <X size={13} />
+      </button>
+    </div>
+  );
+}
+
+function NoteEntry({ note, onEdit, onDelete }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(note.text);
+  const textareaRef = useRef(null);
+
+  useEffect(() => { if (editing) textareaRef.current?.focus(); }, [editing]);
+
+  const submit = () => {
+    const trimmed = val.trim();
+    if (trimmed && trimmed !== note.text) onEdit(note.id, trimmed);
+    else setVal(note.text); // revert if blank or unchanged
+    setEditing(false);
+  };
+
+  const cancel = () => { setVal(note.text); setEditing(false); };
+
+  const timeAgo = (iso) => {
+    const diff = Date.now() - new Date(iso).getTime();
+    const m = Math.floor(diff / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return `${m}m ago`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h ago`;
+    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  };
+
+  return (
+    <div className="group/note relative rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center gap-2 px-3 pt-2.5 pb-1">
+        <div className="w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">
+          {note.authorName.charAt(0).toUpperCase()}
+        </div>
+        <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">{note.authorName}</span>
+        <span className="text-[11px] text-gray-400 dark:text-gray-500">{timeAgo(note.createdAt)}</span>
+        {note.edited && (
+          <span className="text-[10px] text-gray-400 dark:text-gray-500 italic flex items-center gap-0.5">
+            <PenLine size={9} /> edited {timeAgo(note.updatedAt)}
+          </span>
+        )}
+        {/* Actions — visible on hover */}
+        {!editing && (
+          <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover/note:opacity-100 transition-opacity">
+            <button onClick={() => setEditing(true)}
+              className="p-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/30 text-gray-400 hover:text-blue-600 transition-colors" title="Edit note">
+              <Edit3 size={12} />
+            </button>
+            <button onClick={() => onDelete(note.id)}
+              className="p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-gray-400 hover:text-red-500 transition-colors" title="Delete note">
+              <Trash2 size={12} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Body */}
+      <div className="px-3 pb-3 pt-0.5">
+        {editing ? (
+          <>
+            <textarea
+              ref={textareaRef}
+              value={val}
+              onChange={e => setVal(e.target.value)}
+              rows={3}
+              onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); cancel(); } if (e.key === 'Enter' && e.ctrlKey) submit(); }}
+              className="w-full text-sm px-2 py-1.5 rounded-lg border border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 bg-white dark:bg-gray-700 text-gray-900 dark:text-white resize-none"
+            />
+            <div className="flex items-center gap-2 mt-1.5">
+              <button onClick={submit} className="px-2.5 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors">Save</button>
+              <button onClick={cancel} className="px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 font-medium transition-colors">Cancel</button>
+              <span className="text-[10px] text-gray-400 ml-auto">Ctrl+Enter to save</span>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{note.text}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function TaskDetail({ taskId, onClose, toast }) {
+  const { state, dispatch, getBucketsForPlan, getPriorities } = usePlanner();
+  const { tasks, members, labels: labelMap, plans } = state;
+  const task = taskId ? tasks[taskId] : null;
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [newCheckText, setNewCheckText] = useState('');
+  const [newNote, setNewNote] = useState('');
+  const [noteAuthor, setNoteAuthor] = useState('You');
+  const [addingLabel, setAddingLabel] = useState(false);
+  const [newLabelName, setNewLabelName] = useState('');
+  const [newLabelColor, setNewLabelColor] = useState(LABEL_COLORS[0]);
+  const trapRef = useFocusTrap(!!task);
+
+  // Title/description render from local drafts and commit ONE UPDATE_TASK on
+  // blur/close — dispatching per keystroke re-rendered the whole app and
+  // pushed one undo entry per character (typing 20 chars ate 20 of the 50
+  // undo slots).
+  const [titleDraft, setTitleDraft] = useState(task?.title ?? '');
+  const [descDraft, setDescDraft] = useState(task?.description ?? '');
+  useEffect(() => {
+    setTitleDraft(task?.title ?? '');
+    setDescDraft(task?.description ?? '');
+  }, [taskId, task?.title, task?.description]);
+
+  const update = (fields) => dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, ...fields } });
+
+  const commitDrafts = () => {
+    if (!task) return;
+    const fields = {};
+    if (titleDraft !== task.title) fields.title = titleDraft;
+    if (descDraft !== (task.description || '')) fields.description = descDraft;
+    if (Object.keys(fields).length) update(fields);
+  };
+
+  // Every close path commits pending drafts first (unmount doesn't fire blur).
+  const handleClose = () => { commitDrafts(); onClose(); };
+
+  // Stack-aware: Escape closes the drawer only when it's the topmost overlay
+  // (not when a ConfirmDialog sits above it, and inline edits stopPropagation).
+  useEscapeClose(!!task, handleClose);
+
+  if (!task) return null;
+
+  const plan = plans[task.planId];
+  const buckets = getBucketsForPlan(task.planId);
+  const assignee = task.assigneeId ? members[task.assigneeId] : null;
+  const taskLabels = (task.labelIds || []).map(id => labelMap[id]).filter(Boolean);
+  const memberList = Object.values(members);
+  const allLabels = Object.values(labelMap);
+
+  const duplicateTask = () => {
+    const id = generateId();
+    const bucketCount = Object.values(tasks).filter(t => t.bucketId === task.bucketId).length;
+    dispatch({
+      type: 'CREATE_TASK',
+      payload: {
+        ...task,
+        id,
+        title: `${task.title} (copy)`,
+        labelIds: [...(task.labelIds || [])],
+        checklist: (task.checklist || []).map(c => ({ ...c, id: generateId() })),
+        notesList: task.notesList ? task.notesList.map(n => ({ ...n })) : task.notesList,
+        order: bucketCount,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    toast('Task duplicated', 'success');
+  };
+
+  const addChecklist = () => {
+    if (!newCheckText.trim()) return;
+    update({ checklist: [...(task.checklist || []), { id: generateId(), text: newCheckText.trim(), completed: false }] });
+    setNewCheckText('');
+  };
+
+  const updateCheck = (idx, fields) => {
+    const updated = (task.checklist || []).map((c, i) => i === idx ? { ...c, ...fields } : c);
+    update({ checklist: updated });
+  };
+
+  const deleteCheck = (idx) => {
+    update({ checklist: (task.checklist || []).filter((_, i) => i !== idx) });
+  };
+
+  // Migrate legacy string notes → array on first access
+  const notesList = task.notesList || (
+    task.notes
+      ? [{ id: 'legacy-0', text: task.notes, authorName: 'System', createdAt: task.createdAt, updatedAt: null, edited: false }]
+      : []
+  );
+
+  const addNote = () => {
+    if (!newNote.trim()) return;
+    const entry = {
+      id: generateId(),
+      text: newNote.trim(),
+      authorName: noteAuthor || 'You',
+      createdAt: new Date().toISOString(),
+      updatedAt: null,
+      edited: false,
+    };
+    update({ notesList: [...notesList, entry], notes: '' }); // clear legacy string
+    setNewNote('');
+    toast('Note added', 'success');
+  };
+
+  const editNote = (noteId, newText) => {
+    update({
+      notesList: notesList.map(n =>
+        n.id === noteId ? { ...n, text: newText, updatedAt: new Date().toISOString(), edited: true } : n
+      ),
+    });
+  };
+
+  const deleteNote = (noteId) => {
+    update({ notesList: notesList.filter(n => n.id !== noteId) });
+    toast('Note deleted', 'info');
+  };
+
+  const handleAddLabel = () => {
+    if (!newLabelName.trim()) return;
+    const id = generateId();
+    dispatch({ type: 'CREATE_LABEL', payload: { id, name: newLabelName.trim(), color: newLabelColor } });
+    update({ labelIds: [...(task.labelIds || []), id] });
+    setNewLabelName(''); setAddingLabel(false);
+    toast('Label created', 'success');
+  };
+
+  const toggleLabel = (labelId) => {
+    const ids = task.labelIds || [];
+    update({ labelIds: ids.includes(labelId) ? ids.filter(x => x !== labelId) : [...ids, labelId] });
+  };
+
+  const { done: checkDone, total: checkTotal } = checklistProgress(task);
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div className="fixed inset-0 z-40 bg-black/20 dark:bg-black/40" onClick={handleClose} />
+
+      {/* Panel */}
+      <div ref={trapRef} role="dialog" aria-modal="true" aria-label={`Task: ${task.title}`} tabIndex={-1}
+        className="fixed right-0 top-0 h-full w-full max-w-xl z-50 bg-white dark:bg-gray-900 shadow-2xl flex flex-col animate-slide-in focus:outline-none">
+        {/* Header */}
+        <div className="flex items-start gap-3 px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
+          <button
+            onClick={() => {
+              if (task.completed) { update({ completed: false }); return; }
+              // Recurrence-aware complete (handles non-recurring tasks too).
+              dispatch({ type: 'COMPLETE_RECURRING_TASK', payload: { id: task.id, nextId: generateId() } });
+              if (task.recurrence) toast('Recurring task completed — next occurrence created', 'success');
+            }}
+            className="mt-1 flex-shrink-0 text-gray-300 hover:text-blue-500 transition-colors"
+            aria-label={task.completed ? 'Mark task incomplete' : 'Mark task complete'}
+          >
+            {task.completed ? <CheckCircle2 size={20} className="text-green-500" /> : <Circle size={20} />}
+          </button>
+          <div className="flex-1 min-w-0">
+            <input
+              value={titleDraft}
+              onChange={e => setTitleDraft(e.target.value)}
+              onBlur={commitDrafts}
+              onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+              className={`w-full text-base font-semibold bg-transparent border-none outline-none text-gray-900 dark:text-white placeholder-gray-400 ${task.completed ? 'line-through text-gray-400' : ''}`}
+              placeholder="Task title"
+              aria-label="Task title"
+            />
+            {plan && (
+              <p className="text-xs text-gray-400 mt-0.5">
+                in <span className="font-medium" style={{ color: plan.color }}>{plan.name}</span>
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <button onClick={duplicateTask} className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-400 hover:text-blue-600 transition-colors" title="Duplicate task" aria-label="Duplicate task">
+              <Copy size={16} />
+            </button>
+            <button onClick={() => { commitDrafts(); dispatch({ type: 'ARCHIVE_TASK', payload: task.id }); toast('Task archived', 'info'); onClose(); }} className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-900/20 text-gray-400 hover:text-amber-600 transition-colors" title="Archive task" aria-label="Archive task">
+              <Archive size={16} />
+            </button>
+            <button onClick={() => setDeleteOpen(true)} className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors" title="Delete task" aria-label="Delete task">
+              <Trash2 size={16} />
+            </button>
+            <button onClick={handleClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close task details">
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto scrollbar-thin">
+          <div className="px-6 py-5 space-y-6">
+
+            {/* Description */}
+            <div>
+              <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <AlignLeft size={13} /> Description
+              </div>
+              <textarea
+                value={descDraft}
+                onChange={e => setDescDraft(e.target.value)}
+                onBlur={commitDrafts}
+                rows={3} placeholder="Add a description…"
+                aria-label="Description"
+                className="w-full px-3 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none transition-all"
+              />
+            </div>
+
+            {/* Properties grid */}
+            <div className="grid grid-cols-2 gap-4">
+              {/* Bucket */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Bucket</label>
+                <CustomSelect
+                  value={task.bucketId}
+                  onChange={v => update({ bucketId: v })}
+                  options={buckets.map(b => ({ value: b.id, label: b.name }))}
+                />
+              </div>
+
+              {/* Priority */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Priority</label>
+                <CustomSelect
+                  value={task.priority}
+                  onChange={v => update({ priority: v })}
+                  options={getPriorities().map(p => ({ value: p.id, label: p.name }))}
+                />
+              </div>
+
+              {/* Start Date */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Start Date</label>
+                <DatePicker
+                  value={task.startDate}
+                  onChange={v => update({ startDate: v })}
+                  placeholder="Start date"
+                />
+              </div>
+
+              {/* Due Date */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Due Date</label>
+                <DatePicker
+                  value={task.dueDate}
+                  onChange={v => update({ dueDate: v })}
+                  placeholder="Due date"
+                />
+              </div>
+            </div>
+
+            {/* Recurrence */}
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Repeat</label>
+              <CustomSelect
+                value={task.recurrence || 'none'}
+                onChange={v => update({ recurrence: v === 'none' ? null : v })}
+                options={[
+                  { value: 'none', label: 'Does not repeat' },
+                  { value: 'daily', label: 'Daily' },
+                  { value: 'weekly', label: 'Weekly' },
+                  { value: 'monthly', label: 'Monthly' },
+                ]}
+              />
+              {task.recurrence && (
+                <div className="mt-2 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400 w-10 flex-shrink-0">Ends</span>
+                    <CustomSelect
+                      className="flex-1"
+                      value={task.recurrenceEnd?.type || 'never'}
+                      onChange={(v) => {
+                        if (v === 'never') update({ recurrenceEnd: null });
+                        else if (v === 'after') update({ recurrenceEnd: { type: 'after', remaining: task.recurrenceEnd?.type === 'after' ? task.recurrenceEnd.remaining : 5 } });
+                        else update({ recurrenceEnd: { type: 'on', date: task.recurrenceEnd?.type === 'on' ? task.recurrenceEnd.date : (task.dueDate || null) } });
+                      }}
+                      options={[
+                        { value: 'never', label: 'Never' },
+                        { value: 'after', label: 'After N occurrences' },
+                        { value: 'on', label: 'On date' },
+                      ]}
+                    />
+                  </div>
+                  {task.recurrenceEnd?.type === 'after' && (
+                    <div className="flex items-center gap-2 pl-12">
+                      <input
+                        type="number" min="1" value={task.recurrenceEnd.remaining}
+                        onChange={e => update({ recurrenceEnd: { type: 'after', remaining: Math.max(1, parseInt(e.target.value, 10) || 1) } })}
+                        aria-label="Number of occurrences"
+                        className="w-20 px-2 py-1.5 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                      <span className="text-[11px] text-gray-400 dark:text-gray-500">occurrence(s) total (incl. this one)</span>
+                    </div>
+                  )}
+                  {task.recurrenceEnd?.type === 'on' && (
+                    <div className="pl-12">
+                      <DatePicker value={task.recurrenceEnd.date} onChange={v => update({ recurrenceEnd: { type: 'on', date: v } })} placeholder="End date" />
+                    </div>
+                  )}
+                  <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                    Completing this task creates the next occurrence. Edits apply to this occurrence only.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Assignee */}
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Assignee</label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => update({ assigneeId: null })}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border transition-all ${!task.assigneeId ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-300'}`}
+                >
+                  <User size={12} /> Unassigned
+                </button>
+                {memberList.map(m => (
+                  <button key={m.id} onClick={() => update({ assigneeId: m.id })}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border transition-all ${task.assigneeId === m.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-300'}`}>
+                    <Avatar name={m.name} color={m.color} size="xs" />
+                    {m.name.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Labels */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Labels</label>
+                <button onClick={() => setAddingLabel(a => !a)} className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1">
+                  <Plus size={11} /> New label
+                </button>
+              </div>
+
+              {/* Applied labels */}
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {taskLabels.map(label => (
+                  <LabelChip key={label.id} label={label} onRemove={() => toggleLabel(label.id)} />
+                ))}
+                {taskLabels.length === 0 && <span className="text-xs text-gray-400 dark:text-gray-500">No labels applied</span>}
+              </div>
+
+              {/* Available labels (not on this task) — with add + delete */}
+              {allLabels.filter(l => !(task.labelIds || []).includes(l.id)).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {allLabels.filter(l => !(task.labelIds || []).includes(l.id)).map(label => (
+                    <span key={label.id} className="group/lbl inline-flex items-center gap-0.5">
+                      <button
+                        onClick={() => toggleLabel(label.id)}
+                        className="px-2 py-0.5 rounded-full text-xs font-medium border border-dashed hover:opacity-100 opacity-60 transition-opacity"
+                        style={{ color: label.color, borderColor: label.color }}
+                      >
+                        + {label.name}
+                      </button>
+                      <button
+                        onClick={() => dispatch({ type: 'DELETE_LABEL', payload: label.id })}
+                        className="opacity-0 group-hover/lbl:opacity-100 -ml-0.5 w-4 h-4 flex items-center justify-center rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-300 hover:text-red-500 transition-all"
+                        title="Delete label"
+                      >
+                        <X size={9} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Create new label form */}
+              {addingLabel && (
+                <div className="flex items-center gap-2 p-2 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700">
+                  <input
+                    value={newLabelName} onChange={e => setNewLabelName(e.target.value)}
+                    placeholder="Label name"
+                    onKeyDown={e => { if (e.key === 'Enter') handleAddLabel(); if (e.key === 'Escape') { e.stopPropagation(); setAddingLabel(false); } }}
+                    className="flex-1 text-sm px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    autoFocus
+                  />
+                  <div className="flex gap-1">
+                    {LABEL_COLORS.slice(0, 6).map(c => (
+                      <button key={c} onClick={() => setNewLabelColor(c)}
+                        className={`w-5 h-5 rounded-full border-2 transition-transform hover:scale-110 ${newLabelColor === c ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'}`}
+                        style={{ backgroundColor: c }} />
+                    ))}
+                  </div>
+                  <button onClick={handleAddLabel} className="px-2.5 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">Add</button>
+                </div>
+              )}
+            </div>
+
+            {/* Checklist */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  Checklist {checkTotal > 0 && <span className="font-normal normal-case ml-1 text-gray-400">({checkDone}/{checkTotal})</span>}
+                </label>
+              </div>
+              {checkTotal > 0 && (
+                <div className="mb-3 h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                  <div className="h-full rounded-full bg-green-500 transition-all" style={{ width: `${(checkDone / checkTotal) * 100}%` }} />
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {(task.checklist || []).map((item, idx) => (
+                  <ChecklistItem key={item.id} item={item}
+                    onToggle={(v) => updateCheck(idx, { completed: v })}
+                    onDelete={() => deleteCheck(idx)}
+                    onEdit={(t) => updateCheck(idx, { text: t })}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center gap-2 mt-2">
+                <input value={newCheckText} onChange={e => setNewCheckText(e.target.value)} placeholder="Add checklist item…"
+                  onKeyDown={e => { if (e.key === 'Enter') addChecklist(); if (e.key === 'Escape') { e.stopPropagation(); setNewCheckText(''); } }}
+                  className="flex-1 text-sm px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <button onClick={addChecklist} aria-label="Add checklist item" className="p-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"><Plus size={14} /></button>
+              </div>
+            </div>
+
+            {/* Notes */}
+            <div>
+              <div className="flex items-center gap-2 mb-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <MessageSquare size={13} /> Notes
+                {notesList.length > 0 && <span className="font-normal normal-case text-gray-400">({notesList.length})</span>}
+              </div>
+
+              {/* Note list */}
+              {notesList.length > 0 && (
+                <div className="space-y-2 mb-3">
+                  {notesList.map(note => (
+                    <NoteEntry key={note.id} note={note} onEdit={editNote} onDelete={deleteNote} />
+                  ))}
+                </div>
+              )}
+
+              {/* Add note */}
+              <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 overflow-hidden focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all">
+                <textarea
+                  value={newNote} onChange={e => setNewNote(e.target.value)} rows={2}
+                  placeholder="Add a note… (Ctrl+Enter to submit)"
+                  onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) addNote(); }}
+                  className="w-full px-3 py-2.5 text-sm bg-transparent text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none resize-none"
+                />
+                <div className="flex items-center gap-2 px-3 py-2 border-t border-gray-100 dark:border-gray-700">
+                  {/* Author picker from members */}
+                  <select
+                    value={noteAuthor}
+                    onChange={e => setNoteAuthor(e.target.value)}
+                    className="text-xs text-gray-500 dark:text-gray-400 bg-transparent border-none outline-none cursor-pointer appearance-none pr-1 font-medium"
+                  >
+                    <option value="You">You</option>
+                    {Object.values(members).map(m => (
+                      <option key={m.id} value={m.name.split(' ')[0]}>{m.name.split(' ')[0]}</option>
+                    ))}
+                  </select>
+                  <span className="text-gray-200 dark:text-gray-700">|</span>
+                  <button
+                    onClick={addNote}
+                    disabled={!newNote.trim()}
+                    className="ml-auto px-3 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors"
+                  >
+                    Add Note
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Metadata */}
+            <div className="pt-4 border-t border-gray-100 dark:border-gray-800 text-xs text-gray-400 dark:text-gray-500 space-y-1">
+              <p>Created: {formatDateFull(task.createdAt)}</p>
+              <p>Last modified: {formatDateFull(task.updatedAt)}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={deleteOpen} onClose={() => setDeleteOpen(false)}
+        onConfirm={() => { dispatch({ type: 'DELETE_TASK', payload: task.id }); toast('Task deleted', 'info'); onClose(); }}
+        title="Delete task?" message={`"${task.title}" will be permanently deleted.`}
+      />
+    </>
+  );
+}
