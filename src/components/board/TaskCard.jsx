@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Calendar, CheckSquare, Square } from 'lucide-react';
+import { Calendar, CheckSquare, Square, Video } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { Avatar } from '../ui/Avatar';
 import { PriorityBadge } from '../ui/PriorityBadge';
@@ -98,6 +98,13 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
             >
               <Calendar size={10} />
               {overdue ? 'Overdue · ' : dueToday ? 'Today · ' : ''}{formatDate(task.dueDate)}
+            </span>
+          )}
+
+          {/* Meeting */}
+          {task.meeting && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 dark:text-gray-400" title="Has a meeting">
+              <Video size={10} />
             </span>
           )}
 

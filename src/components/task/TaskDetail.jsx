@@ -10,6 +10,7 @@ import { DatePicker } from '../ui/DatePicker';
 import { CustomSelect } from '../ui/CustomSelect';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
+import { MeetingSection } from './MeetingSection';
 
 function LabelChip({ label, onRemove }) {
   return (
@@ -445,6 +446,9 @@ export function TaskDetail({ taskId, onClose, toast }) {
                 </div>
               )}
             </div>
+
+            {/* Meeting */}
+            <MeetingSection task={task} members={state.members} update={update} />
 
             {/* Assignee */}
             <div>

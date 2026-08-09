@@ -756,6 +756,78 @@ describe('migrate()', () => {
   it('returns null for an unknown newer version', () => {
     expect(migrate({ version: 99, state: makeState() })).toBeNull();
   });
+
+  it('upgrades a v2 wrapper by defaulting meeting on every task', () => {
+    const s = makeState();
+    for (const t of Object.values(s.tasks)) delete t.meeting;
+    const out = migrate({ version: 2, state: s });
+    expect(out).not.toBeNull();
+    for (const t of Object.values(out.tasks)) expect(t.meeting).toBeNull();
+  });
+
+  it('preserves an existing meeting through the v2 upgrade', () => {
+    const s = makeState();
+    const [firstId] = Object.keys(s.tasks);
+    s.tasks[firstId].meeting = { id: 'mtg1', subject: 'Kickoff' };
+    const out = migrate({ version: 2, state: s });
+    expect(out.tasks[firstId].meeting).toEqual({ id: 'mtg1', subject: 'Kickoff' });
+  });
+
+  // The chain must still carry the oldest backups all the way forward.
+  it('chains v1 all the way to v3 (priorities AND meeting)', () => {
+    const s = makeState();
+    delete s.priorities;
+    for (const t of Object.values(s.tasks)) delete t.meeting;
+    const out = migrate({ version: 1, state: s });
+    expect(out).not.toBeNull();
+    expect(Object.keys(out.priorities)).toContain('medium');
+    for (const t of Object.values(out.tasks)) expect(t.meeting).toBeNull();
+  });
+
+  it('handles a state with no tasks at all', () => {
+    const out = migrate({ version: 2, state: { ...makeState(), tasks: {} } });
+    expect(out.tasks).toEqual({});
+  });
+});
+
+describe('task meetings', () => {
+  const meeting = {
+    id: 'mtg1', provider: 'teams', subject: 'Design review',
+    start: '2026-08-12T14:00', durationMinutes: 30,
+    joinUrl: null, attendeeIds: ['m1'],
+  };
+
+  it('UPDATE_TASK attaches a meeting to the task', () => {
+    const next = reducer(makeState(), { type: 'UPDATE_TASK', payload: { id: 't1', meeting } });
+    expect(next.tasks.t1.meeting).toEqual(meeting);
+  });
+
+  it('UPDATE_TASK clears a meeting with null', () => {
+    const withMeeting = reducer(makeState(), { type: 'UPDATE_TASK', payload: { id: 't1', meeting } });
+    const cleared = reducer(withMeeting, { type: 'UPDATE_TASK', payload: { id: 't1', meeting: null } });
+    expect(cleared.tasks.t1.meeting).toBeNull();
+  });
+
+  it('attaching a meeting leaves other tasks untouched', () => {
+    const state = makeState();
+    const next = reducer(state, { type: 'UPDATE_TASK', payload: { id: 't1', meeting } });
+    expect(next.tasks.t2).toBe(state.tasks.t2);
+  });
+
+  // A generated occurrence must not inherit a join link for a call that
+  // already happened — same reasoning as resetting the checklist.
+  it('a recurring task does NOT carry its meeting to the next occurrence', () => {
+    const base = makeState();
+    base.tasks.t1 = {
+      ...base.tasks.t1,
+      recurrence: 'weekly', dueDate: '2026-06-10', startDate: null,
+      recurrenceEnd: null, meeting,
+    };
+    const next = reducer(base, { type: 'COMPLETE_RECURRING_TASK', payload: { id: 't1', nextId: 't1b' } });
+    expect(next.tasks.t1.meeting).toEqual(meeting);   // the completed one keeps it
+    expect(next.tasks.t1b.meeting).toBeNull();        // the new one starts clean
+    expect(next.tasks.t1b.dueDate).toBe('2026-06-17');
+  });
 });
 
 describe('DELETE_* strips deleted ids from active filters', () => {

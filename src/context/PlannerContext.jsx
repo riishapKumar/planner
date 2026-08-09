@@ -5,7 +5,7 @@ import { defaultPriorities } from '../utils/colors';
 
 const PlannerContext = createContext(null);
 const STORAGE_KEY = 'planner_v1';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export function validateState(obj) {
   if (!obj || typeof obj !== 'object') return false;
@@ -26,6 +26,17 @@ export function migrate(wrapper) {
     // store priority keys that match the default ids, so nothing else changes).
     state = { ...state, priorities: state.priorities || defaultPriorities() };
     version = 2;
+  }
+  if (version === 2) {
+    // v2 had no per-task `meeting`. Reads all use `task.meeting?.…` so absence
+    // is already safe — this just normalizes the shape so exports and the
+    // task factory agree.
+    const tasks = {};
+    for (const [id, t] of Object.entries(state.tasks || {})) {
+      tasks[id] = t.meeting === undefined ? { ...t, meeting: null } : t;
+    }
+    state = { ...state, tasks };
+    version = 3;
   }
   return version === SCHEMA_VERSION ? state : null;
 }
@@ -193,6 +204,9 @@ function completeTaskEntries(task, nextId, now) {
       id: nextId,
       completed: false,
       checklist: (task.checklist || []).map(c => ({ ...c, completed: false })),
+      // The meeting belonged to THIS occurrence — carrying it forward would
+      // hand the next one a stale join link and a time already in the past.
+      meeting: null,
       startDate: nextStart,
       dueDate: nextDue,
       recurrenceEnd: nextEnd,

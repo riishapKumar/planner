@@ -29,6 +29,62 @@ describe('Bulk actions', () => {
   });
 });
 
+describe('Task meetings', () => {
+  const openTask = async (user) => {
+    await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
+    return screen.findByRole('button', { name: /schedule a meeting/i });
+  };
+
+  it('schedules a meeting and builds a correctly encoded Teams deep link', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await openTask(user));
+
+    const link = await screen.findByRole('link', { name: /open in microsoft teams/i });
+    const href = link.getAttribute('href');
+
+    expect(href).toMatch(/^https:\/\/teams\.microsoft\.com\/l\/meeting\/new\?/);
+    // Subject defaults to the task title, space-encoded the way Teams demands.
+    expect(href).toContain('Refactor%20authentication%20module');
+    expect(href.split('?')[1]).not.toContain('+');
+    expect(new URL(href).searchParams.get('startTime')).toMatch(/[+-]\d{2}:\d{2}$/);
+
+    // First outbound link in the app — must not hand over the opener.
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('a pasted join link becomes a Join button; junk does not', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+
+    const input = await screen.findByLabelText('Meeting join link');
+    await user.type(input, 'https://teams.microsoft.com/l/meetup-join/19%3ameeting');
+
+    const join = await screen.findByRole('link', { name: /join teams/i });
+    expect(join).toHaveAttribute('href', 'https://teams.microsoft.com/l/meetup-join/19%3ameeting');
+
+    await user.clear(input);
+    await user.type(input, 'javascript:alert(1)');
+    expect(screen.queryByRole('link', { name: /^join/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/valid http\(s\) link/i)).toBeInTheDocument();
+  });
+
+  it('removing the meeting returns the section to its empty state', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+
+    expect(await screen.findByLabelText('Meeting subject')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove meeting' }));
+
+    expect(await screen.findByRole('button', { name: /schedule a meeting/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Meeting subject')).not.toBeInTheDocument();
+  });
+});
+
 describe('Quick filters', () => {
   it('Overdue preset shows only overdue incomplete tasks; clearing restores', async () => {
     const user = userEvent.setup();
