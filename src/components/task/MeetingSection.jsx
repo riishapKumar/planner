@@ -29,7 +29,9 @@ export function MeetingSection({ task, members, update }) {
       id: generateId(),
       subject: task.title,
       start: `${task.dueDate || today()}T09:00`,
-      attendeeIds: task.assigneeId ? [task.assigneeId] : [],
+      // Everyone on the task is invited by default — the common case for a
+      // meeting about that task.
+      attendeeIds: [...(task.assigneeIds || [])],
     }),
   });
 

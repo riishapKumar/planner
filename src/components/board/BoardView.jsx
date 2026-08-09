@@ -14,6 +14,7 @@ import { BucketColumn } from './BucketColumn';
 import { TaskCardOverlay } from './TaskCard';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
 import { Avatar } from '../ui/Avatar';
+import { MemberPicker } from '../ui/MemberPicker';
 import { EmptyState } from '../ui/EmptyState';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DatePicker } from '../ui/DatePicker';
@@ -83,15 +84,19 @@ function FilterPanel({ onClose }) {
       {memberList.length > 0 && (
         <div className="mb-4">
           <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Assignee</p>
-          <div className="flex flex-wrap gap-2">
-            {memberList.map(m => (
-              <button key={m.id} onClick={() => toggleArr('assigneeIds', m.id)}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-xs border transition-all ${filters.assigneeIds?.includes(m.id) ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-300 text-blue-700 dark:text-blue-400' : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'}`}>
-                <Avatar name={m.name} color={m.color} size="xs" />
-                {m.name.split(' ')[0]}
-              </button>
-            ))}
-          </div>
+          <MemberPicker
+            members={members}
+            selectedIds={(filters.assigneeIds || []).filter(Boolean)}
+            onChange={(ids) => dispatch({ type: 'SET_FILTER', payload: {
+              // Preserve the separate "unassigned" toggle, which lives in the
+              // same array as a literal null.
+              assigneeIds: filters.assigneeIds?.includes(null) ? [...ids, null] : ids,
+            } })}
+            allowUnassigned
+            unassignedSelected={!!filters.assigneeIds?.includes(null)}
+            onToggleUnassigned={() => toggleArr('assigneeIds', null)}
+            label="Add person"
+          />
         </div>
       )}
 

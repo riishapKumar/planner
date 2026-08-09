@@ -43,7 +43,7 @@ export function generateSeedData() {
       tasks: {
         [t1]: {
           id: t1, planId, bucketId: b2, title: 'Design new onboarding flow', description: 'Create a streamlined onboarding experience for new users with interactive tooltips and progress tracking.',
-          priority: 'urgent', startDate: d(-2), dueDate: d(3), assigneeId: m1, labelIds: [l1, l2],
+          priority: 'urgent', startDate: d(-2), dueDate: d(3), assigneeIds: [m1, m2], labelIds: [l1, l2],
           checklist: [
             { id: generateId(), text: 'User research interviews', completed: true },
             { id: generateId(), text: 'Wireframe v1', completed: true },
@@ -55,7 +55,7 @@ export function generateSeedData() {
         },
         [t2]: {
           id: t2, planId, bucketId: b2, title: 'Implement search indexing', description: 'Add full-text search capabilities using Elasticsearch. Index all user content and provide real-time results.',
-          priority: 'important', startDate: d(-1), dueDate: d(7), assigneeId: m2, labelIds: [l2],
+          priority: 'important', startDate: d(-1), dueDate: d(7), assigneeIds: [m2], labelIds: [l2],
           checklist: [
             { id: generateId(), text: 'Set up Elasticsearch cluster', completed: true },
             { id: generateId(), text: 'Define index schema', completed: false },
@@ -66,7 +66,7 @@ export function generateSeedData() {
         },
         [t3]: {
           id: t3, planId, bucketId: b1, title: 'Refactor authentication module', description: 'Migrate from JWT to OAuth2 with refresh token rotation and improve session management.',
-          priority: 'medium', startDate: d(5), dueDate: d(14), assigneeId: m3, labelIds: [l3],
+          priority: 'medium', startDate: d(5), dueDate: d(14), assigneeIds: [m3], labelIds: [l3],
           checklist: [
             { id: generateId(), text: 'Audit current auth flow', completed: false },
             { id: generateId(), text: 'Implement OAuth2 provider', completed: false },
@@ -76,7 +76,7 @@ export function generateSeedData() {
         },
         [t4]: {
           id: t4, planId, bucketId: b3, title: 'API rate limiting & throttling', description: 'Add per-user rate limiting to prevent abuse. Implement sliding window algorithm with Redis.',
-          priority: 'important', startDate: d(-5), dueDate: d(-1), assigneeId: m1, labelIds: [l2, l3],
+          priority: 'important', startDate: d(-5), dueDate: d(-1), assigneeIds: [m1], labelIds: [l2, l3],
           checklist: [
             { id: generateId(), text: 'Design rate limit strategy', completed: true },
             { id: generateId(), text: 'Redis integration', completed: true },
@@ -87,7 +87,7 @@ export function generateSeedData() {
         },
         [t5]: {
           id: t5, planId, bucketId: b4, title: 'Set up CI/CD pipeline', description: 'Automated testing and deployment using GitHub Actions. Deploy to staging on PR merge, production on release tag.',
-          priority: 'medium', startDate: d(-10), dueDate: d(-3), assigneeId: m2, labelIds: [l1],
+          priority: 'medium', startDate: d(-10), dueDate: d(-3), assigneeIds: [m2], labelIds: [l1],
           checklist: [
             { id: generateId(), text: 'Configure GitHub Actions', completed: true },
             { id: generateId(), text: 'Add test runners', completed: true },
@@ -98,7 +98,7 @@ export function generateSeedData() {
         },
         [t6]: {
           id: t6, planId, bucketId: b1, title: 'Mobile responsive layouts', description: 'Ensure all pages work correctly on mobile devices. Focus on breakpoints at 375px, 768px, and 1024px.',
-          priority: 'low', startDate: d(10), dueDate: d(20), assigneeId: m3, labelIds: [l1],
+          priority: 'low', startDate: d(10), dueDate: d(20), assigneeIds: [m3], labelIds: [l1],
           checklist: [
             { id: generateId(), text: 'Audit desktop layouts', completed: false },
             { id: generateId(), text: 'Implement mobile nav', completed: false },
@@ -108,7 +108,7 @@ export function generateSeedData() {
         },
         [t7]: {
           id: t7, planId: plan2Id, bucketId: b5, title: 'Hero section redesign', description: 'Create an impactful hero with animated gradient and clear CTA.',
-          priority: 'urgent', startDate: d(0), dueDate: d(5), assigneeId: m1, labelIds: [l1],
+          priority: 'urgent', startDate: d(0), dueDate: d(5), assigneeIds: [m1], labelIds: [l1],
           checklist: [
             { id: generateId(), text: 'Gather inspiration', completed: true },
             { id: generateId(), text: 'Design 3 concepts', completed: false },

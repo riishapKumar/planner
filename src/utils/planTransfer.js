@@ -11,7 +11,7 @@ export function buildPlanBundle(state, planId) {
   // Include archived tasks — archive is reversible, so they must travel with the
   // plan (the imported copy preserves archived state) rather than being dropped.
   const tasks = Object.values(state.tasks).filter(t => t.planId === planId);
-  const memberIds = new Set(tasks.map(t => t.assigneeId).filter(Boolean));
+  const memberIds = new Set(tasks.flatMap(t => t.assigneeIds || []).filter(Boolean));
   const labelIds = new Set(tasks.flatMap(t => t.labelIds || []));
   const members = Object.values(state.members).filter(m => memberIds.has(m.id));
   const labels = Object.values(state.labels).filter(l => labelIds.has(l.id));
@@ -75,12 +75,17 @@ export function transformPlanBundle(bundle, generateId) {
     buckets.push({ id: fallbackBucketId, planId: newPlanId, name: 'Imported', color: '#6366f1', order: 0 });
   }
 
-  const tasks = bundle.tasks.map((t, i) => ({
+  // `legacyAssignee` is pulled out of the spread so a v3 bundle's single
+  // assigneeId is upgraded rather than riding along beside the new list.
+  const tasks = bundle.tasks.map(({ assigneeId: legacyAssignee, ...t }, i) => ({
     ...t,
     id: generateId(),
     planId: newPlanId,
     bucketId: bucketIdMap[t.bucketId] ?? fallbackBucketId,
-    assigneeId: t.assigneeId != null ? (memberIdMap[t.assigneeId] ?? null) : null,
+    // Accepts v3 bundles (single assigneeId) as well as v4 lists.
+    assigneeIds: (t.assigneeIds ?? (legacyAssignee != null ? [legacyAssignee] : []))
+      .map(id => memberIdMap[id])
+      .filter(Boolean),
     labelIds: (t.labelIds || []).map(id => labelIdMap[id]).filter(Boolean),
     checklist: Array.isArray(t.checklist) ? t.checklist : [],
     completed: !!t.completed,

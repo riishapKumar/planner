@@ -7,9 +7,9 @@ const EMPTY = {
 };
 
 const tasks = [
-  { id: 'a', title: 'Fix login bug', description: 'OAuth flow', priority: 'urgent', assigneeId: 'm1', labelIds: ['l1'], dueDate: '2026-07-01', completed: false },
-  { id: 'b', title: 'Design homepage', description: '', priority: 'low', assigneeId: null, labelIds: ['l2'], dueDate: '2026-07-10', completed: false },
-  { id: 'c', title: 'Write docs', description: 'covers the login flow too', priority: 'medium', assigneeId: 'm2', labelIds: [], dueDate: null, completed: true },
+  { id: 'a', title: 'Fix login bug', description: 'OAuth flow', priority: 'urgent', assigneeIds: ['m1'], labelIds: ['l1'], dueDate: '2026-07-01', completed: false },
+  { id: 'b', title: 'Design homepage', description: '', priority: 'low', assigneeIds: [], labelIds: ['l2'], dueDate: '2026-07-10', completed: false },
+  { id: 'c', title: 'Write docs', description: 'covers the login flow too', priority: 'medium', assigneeIds: ['m2'], labelIds: [], dueDate: null, completed: true },
 ];
 
 const ids = (result) => result.map(t => t.id);
@@ -36,6 +36,28 @@ describe('filterTasks', () => {
     it('matches selected member ids', () => expect(ids(run({ assigneeIds: ['m2'] }))).toEqual(['c']));
     it('null in the list matches unassigned tasks (Unassigned preset)', () => {
       expect(ids(run({ assigneeIds: [null] }))).toEqual(['b']);
+    });
+
+    // Multi-assignee: a task belongs to everyone on it, so filtering by any one
+    // of them must surface it.
+    it('matches a task if ANY of its assignees is selected', () => {
+      const multi = [{ id: 'x', title: 'Shared', description: '', priority: 'low', assigneeIds: ['m1', 'm2'], labelIds: [], dueDate: null, completed: false }];
+      expect(ids(filterTasks(multi, { ...EMPTY, assigneeIds: ['m2'] }))).toEqual(['x']);
+      expect(ids(filterTasks(multi, { ...EMPTY, assigneeIds: ['m1'] }))).toEqual(['x']);
+    });
+
+    it('does not match when none of the task\'s assignees is selected', () => {
+      const multi = [{ id: 'x', title: 'Shared', description: '', priority: 'low', assigneeIds: ['m1', 'm2'], labelIds: [], dueDate: null, completed: false }];
+      expect(ids(filterTasks(multi, { ...EMPTY, assigneeIds: ['m9'] }))).toEqual([]);
+    });
+
+    it('a co-assigned task is not "unassigned"', () => {
+      const multi = [{ id: 'x', title: 'Shared', description: '', priority: 'low', assigneeIds: ['m1'], labelIds: [], dueDate: null, completed: false }];
+      expect(ids(filterTasks(multi, { ...EMPTY, assigneeIds: [null] }))).toEqual([]);
+    });
+
+    it('combines a person and the unassigned bucket in one filter', () => {
+      expect(ids(run({ assigneeIds: ['m1', null] })).sort()).toEqual(['a', 'b']);
     });
   });
 

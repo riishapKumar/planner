@@ -5,7 +5,7 @@ import { defaultPriorities } from '../utils/colors';
 
 const PlannerContext = createContext(null);
 const STORAGE_KEY = 'planner_v1';
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export function validateState(obj) {
   if (!obj || typeof obj !== 'object') return false;
@@ -37,6 +37,18 @@ export function migrate(wrapper) {
     }
     state = { ...state, tasks };
     version = 3;
+  }
+  if (version === 3) {
+    // v3 allowed exactly one assignee per task. Widen to a list, preserving the
+    // existing person; `null` (unassigned) becomes an empty list. filters carry
+    // the same rename so saved/quick filters keep working.
+    const tasks = {};
+    for (const [id, t] of Object.entries(state.tasks || {})) {
+      const { assigneeId, ...rest } = t;
+      tasks[id] = { ...rest, assigneeIds: assigneeId ? [assigneeId] : (t.assigneeIds || []) };
+    }
+    state = { ...state, tasks };
+    version = 4;
   }
   return version === SCHEMA_VERSION ? state : null;
 }
@@ -103,7 +115,15 @@ export function filterTasks(tasks, filters) {
       if (!t.title.toLowerCase().includes(q) && !(t.description || '').toLowerCase().includes(q)) return false;
     }
     if (priorities.length && !priorities.includes(t.priority)) return false;
-    if (assigneeIds.length && !assigneeIds.includes(t.assigneeId)) return false;
+    // A task matches if ANY of its assignees is selected. `null` in the filter
+    // means "unassigned" (the Unassigned quick preset), which matches an empty
+    // assignee list rather than a person.
+    if (assigneeIds.length) {
+      const taskAssignees = t.assigneeIds || [];
+      const matchesPerson = taskAssignees.some(id => assigneeIds.includes(id));
+      const matchesUnassigned = assigneeIds.includes(null) && taskAssignees.length === 0;
+      if (!matchesPerson && !matchesUnassigned) return false;
+    }
     if (labelIds.length && !labelIds.some(l => (t.labelIds || []).includes(l))) return false;
     // When a due-date range is set, tasks without a due date don't match.
     if ((dueDateStart || dueDateEnd) && !t.dueDate) return false;
@@ -359,9 +379,12 @@ export function reducer(state, action) {
     case 'DELETE_MEMBER': {
       if (!state.members[action.payload]) return state;
       const { [action.payload]: _m, ...members } = state.members;
-      const tasks = Object.fromEntries(Object.entries(state.tasks).map(([id, t]) =>
-        [id, t.assigneeId === action.payload ? { ...t, assigneeId: null } : t]
-      ));
+      // Drop the deleted person from every task's assignee list. Tasks they
+      // weren't on keep their identity so `undoable` can skip untouched work.
+      const tasks = Object.fromEntries(Object.entries(state.tasks).map(([id, t]) => {
+        const ids = t.assigneeIds || [];
+        return [id, ids.includes(action.payload) ? { ...t, assigneeIds: ids.filter(a => a !== action.payload) } : t];
+      }));
       return { ...state, members, tasks, filters: stripFromFilters(state.filters, 'assigneeIds', action.payload) };
     }
 

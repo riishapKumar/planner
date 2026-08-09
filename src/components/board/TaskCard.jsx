@@ -2,7 +2,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Calendar, CheckSquare, Square, Video } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
-import { Avatar } from '../ui/Avatar';
+import { AvatarStack } from '../ui/AvatarStack';
 import { PriorityBadge } from '../ui/PriorityBadge';
 import { checklistProgress } from '../../utils/helpers';
 import { formatDate, isOverdue, isToday, parseISO } from '../../utils/dates';
@@ -22,7 +22,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
     opacity: isDragging ? 0.4 : 1,
   };
 
-  const assignee = task.assigneeId ? members[task.assigneeId] : null;
+  const assignees = (task.assigneeIds || []).map(id => members[id]).filter(Boolean);
   const priority = priorities[task.priority];
   const accent = task.completed ? '#d1d5db' : (priority?.color || '#9ca3af');
   const overdue = !task.completed && isOverdue(task.dueDate);
@@ -116,7 +116,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
           )}
 
           <div className="ml-auto">
-            {assignee && <Avatar name={assignee.name} color={assignee.color} size="xs" />}
+            <AvatarStack members={assignees} size="xs" />
           </div>
         </div>
 

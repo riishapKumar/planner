@@ -42,7 +42,7 @@ describe('makeTask', () => {
     // The canonical field list from CLAUDE.md — a creation site missing any of
     // these caused real drift bugs before the factory existed.
     expect(Object.keys(t).sort()).toEqual([
-      'archived', 'assigneeId', 'bucketId', 'checklist', 'completed', 'createdAt',
+      'archived', 'assigneeIds', 'bucketId', 'checklist', 'completed', 'createdAt',
       'description', 'dueDate', 'id', 'labelIds', 'meeting', 'notesList', 'order', 'planId',
       'priority', 'recurrence', 'recurrenceEnd', 'startDate', 'title', 'updatedAt',
     ].sort());
