@@ -3,6 +3,7 @@ import { generateId } from '../../utils/helpers';
 import { today } from '../../utils/dates';
 import { MemberPicker } from '../ui/MemberPicker';
 import { DatePicker } from '../ui/DatePicker';
+import { TimePicker } from '../ui/TimePicker';
 import { CustomSelect } from '../ui/CustomSelect';
 import { getProvider, makeMeeting, DURATION_OPTIONS } from '../../utils/meetings/providers';
 import { resolveAttendeeEmails } from '../../utils/meetings/attendees';
@@ -88,12 +89,11 @@ export function MeetingSection({ task, members, update }) {
           <div className="flex-1">
             <DatePicker value={date} onChange={v => setMeeting({ start: `${v || today()}T${time}` })} placeholder="Meeting date" />
           </div>
-          <input
-            type="time"
+          <TimePicker
+            className="sm:w-32"
             value={time}
-            onChange={e => setMeeting({ start: `${date || today()}T${e.target.value}` })}
-            aria-label="Meeting time"
-            className="px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            onChange={v => setMeeting({ start: `${date || today()}T${v}` })}
+            ariaLabel="Meeting time"
           />
           <CustomSelect
             className="sm:w-32"
