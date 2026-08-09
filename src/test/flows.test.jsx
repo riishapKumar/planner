@@ -35,24 +35,34 @@ describe('Task meetings', () => {
     return screen.findByRole('button', { name: /schedule a meeting/i });
   };
 
-  it('schedules a meeting and builds a correctly encoded Teams deep link', async () => {
+  it('schedules a meeting and builds a correctly encoded Outlook compose link', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(await openTask(user));
 
-    const link = await screen.findByRole('link', { name: /open in microsoft teams/i });
+    const link = await screen.findByRole('link', { name: /open in outlook/i });
     const href = link.getAttribute('href');
 
-    expect(href).toMatch(/^https:\/\/teams\.microsoft\.com\/l\/meeting\/new\?/);
-    // Subject defaults to the task title, space-encoded the way Teams demands.
+    expect(href).toMatch(/^https:\/\/outlook\.office\.com\/calendar\/deeplink\/compose\?/);
+    // The retired Teams route must never come back — it serves an error page.
+    expect(href).not.toContain('teams.microsoft.com');
+    // Subject defaults to the task title, space-encoded (never '+').
     expect(href).toContain('Refactor%20authentication%20module');
     expect(href.split('?')[1]).not.toContain('+');
-    expect(new URL(href).searchParams.get('startTime')).toMatch(/[+-]\d{2}:\d{2}$/);
+    expect(new URL(href).searchParams.get('online')).toBe('1');
 
     // First outbound link in the app — must not hand over the opener.
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('offers an Add to calendar fallback that does not depend on any vendor route', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+
+    expect(await screen.findByRole('button', { name: /add to calendar/i })).toBeInTheDocument();
   });
 
   it('a pasted join link becomes a Join button; junk does not', async () => {

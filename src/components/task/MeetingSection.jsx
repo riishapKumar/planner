@@ -1,11 +1,12 @@
-import { Video, Trash2, ExternalLink, Link2 } from 'lucide-react';
+import { Video, Trash2, ExternalLink, Link2, CalendarPlus } from 'lucide-react';
 import { generateId } from '../../utils/helpers';
 import { today } from '../../utils/dates';
 import { Avatar } from '../ui/Avatar';
 import { DatePicker } from '../ui/DatePicker';
 import { CustomSelect } from '../ui/CustomSelect';
 import { getProvider, makeMeeting, DURATION_OPTIONS } from '../../utils/meetings/providers';
-import { resolveAttendeeEmails } from '../../utils/meetings/teamsDeepLink';
+import { resolveAttendeeEmails } from '../../utils/meetings/attendees';
+import { downloadIcs } from '../../utils/meetings/ics';
 import { isSafeJoinUrl, detectProvider, providerLabel } from '../../utils/meetings/joinUrl';
 
 const splitStart = (start) => {
@@ -139,6 +140,12 @@ export function MeetingSection({ task, members, update }) {
               <ExternalLink size={14} /> Open in {provider.label}
             </a>
           )}
+          <button
+            onClick={() => downloadIcs({ ...meeting, attendeeEmails: resolveAttendeeEmails(meeting.attendeeIds, members).emails })}
+            className="flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
+          >
+            <CalendarPlus size={14} /> Add to calendar
+          </button>
           {joinable && (
             <a
               href={meeting.joinUrl}
@@ -170,7 +177,7 @@ export function MeetingSection({ task, members, update }) {
         )}
 
         <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          Opens {provider.label}'s scheduling dialog pre-filled — send the invite there. Meetings don't carry over to the next recurrence.
+          Opens {provider.label} pre-filled — add the Teams link and send from there, or download the invite for any other calendar. Meetings don't carry over to the next recurrence.
         </p>
       </div>
     </div>

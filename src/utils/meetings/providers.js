@@ -1,4 +1,5 @@
-import { buildTeamsScheduleUrl, resolveAttendeeEmails } from './teamsDeepLink';
+import { resolveAttendeeEmails } from './attendees';
+import { buildOutlookComposeUrl } from './outlookCompose';
 
 // A meeting provider turns a stored meeting record into a scheduling action.
 //
@@ -9,13 +10,17 @@ import { buildTeamsScheduleUrl, resolveAttendeeEmails } from './teamsDeepLink';
 // user to paste the join link back, when true we already have it. A future
 // Microsoft Graph provider implements the same shape with autoJoinUrl: true and
 // the paste step disappears without the panel being rewritten.
-export const teamsDeepLinkProvider = {
+// Schedules through Outlook Web's event composer. NOTE: this deliberately does
+// NOT use the Teams `/l/meeting/new` deep link — Microsoft retired that route
+// with the classic Teams web shell and it now serves an error page. Outlook is
+// where a Teams meeting actually gets created anyway.
+export const outlookComposeProvider = {
   id: 'teams',
-  label: 'Microsoft Teams',
+  label: 'Outlook',
   capabilities: { autoJoinUrl: false, canCancel: false },
   schedule(meeting, { members = {} } = {}) {
     const { emails, missing } = resolveAttendeeEmails(meeting.attendeeIds, members);
-    const url = buildTeamsScheduleUrl({
+    const url = buildOutlookComposeUrl({
       subject: meeting.subject,
       start: meeting.start,
       durationMinutes: meeting.durationMinutes,
@@ -26,10 +31,10 @@ export const teamsDeepLinkProvider = {
   },
 };
 
-const REGISTRY = { [teamsDeepLinkProvider.id]: teamsDeepLinkProvider };
+const REGISTRY = { [outlookComposeProvider.id]: outlookComposeProvider };
 
 export function getProvider(id = 'teams') {
-  return REGISTRY[id] ?? teamsDeepLinkProvider;
+  return REGISTRY[id] ?? outlookComposeProvider;
 }
 
 export const DURATION_OPTIONS = [15, 30, 45, 60, 90];
