@@ -14,9 +14,9 @@ function makeState() {
       b2: { id: 'b2', planId: 'p1', name: 'Bucket 2', order: 1 },
     },
     tasks: {
-      t1: { id: 't1', planId: 'p1', bucketId: 'b1', title: 'Task 1', assigneeId: 'm1', labelIds: ['l1'], priority: 'medium', order: 0, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
-      t2: { id: 't2', planId: 'p1', bucketId: 'b1', title: 'Task 2', assigneeId: null,  labelIds: [],        priority: 'high',   order: 1, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
-      t3: { id: 't3', planId: 'p1', bucketId: 'b2', title: 'Task 3', assigneeId: 'm1', labelIds: ['l1','l2'], priority: 'medium', order: 0, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
+      t1: { id: 't1', planId: 'p1', bucketId: 'b1', title: 'Task 1', assigneeIds: ['m1'], labelIds: ['l1'], priority: 'medium', order: 0, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
+      t2: { id: 't2', planId: 'p1', bucketId: 'b1', title: 'Task 2', assigneeIds: [],  labelIds: [],        priority: 'high',   order: 1, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
+      t3: { id: 't3', planId: 'p1', bucketId: 'b2', title: 'Task 3', assigneeIds: ['m1'], labelIds: ['l1','l2'], priority: 'medium', order: 0, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
     },
     members: {
       m1: { id: 'm1', name: 'Alice' },
@@ -223,16 +223,22 @@ describe('DELETE_MEMBER', () => {
     expect(next.members.m1).toBeUndefined();
   });
 
-  it('cascades — nulls assigneeId on tasks assigned to that member', () => {
+  it('cascades — drops the member from every task assignee list', () => {
     const next = reducer(state, { type: 'DELETE_MEMBER', payload: 'm1' });
-    expect(next.tasks.t1.assigneeId).toBeNull();
-    expect(next.tasks.t3.assigneeId).toBeNull();
+    expect(next.tasks.t1.assigneeIds).toEqual([]);
+    expect(next.tasks.t3.assigneeIds).toEqual([]);
   });
 
-  it('leaves tasks assigned to other members untouched', () => {
-    // t2 has assigneeId: null — make sure it stays null (not broken)
+  it('keeps co-assignees when one member is deleted', () => {
+    const s = { ...state, tasks: { ...state.tasks, t1: { ...state.tasks.t1, assigneeIds: ['m1', 'm2'] } } };
+    const next = reducer(s, { type: 'DELETE_MEMBER', payload: 'm1' });
+    expect(next.tasks.t1.assigneeIds).toEqual(['m2']);
+  });
+
+  it('leaves tasks the member was not on untouched (same reference)', () => {
     const next = reducer(state, { type: 'DELETE_MEMBER', payload: 'm1' });
-    expect(next.tasks.t2.assigneeId).toBeNull();
+    expect(next.tasks.t2.assigneeIds).toEqual([]);
+    expect(next.tasks.t2).toBe(state.tasks.t2);
   });
 });
 
@@ -500,7 +506,7 @@ describe('COMPLETE_RECURRING_TASK', () => {
       r1: {
         id: 'r1', planId: 'p1', bucketId: 'b1', title: 'Recur', completed: false, recurrence,
         checklist: [{ id: 'c1', text: 'step', completed: true }],
-        startDate: null, dueDate: '2026-06-10', order: 0, labelIds: [], assigneeId: null,
+        startDate: null, dueDate: '2026-06-10', order: 0, labelIds: [], assigneeIds: [],
         updatedAt: '2026-01-01T00:00:00.000Z',
         ...extra,
       },
@@ -611,7 +617,7 @@ describe('IMPORT_PLAN', () => {
   const transformed = {
     plan: { id: 'np', name: 'Imported', color: '#abc' },
     buckets: [{ id: 'nb', planId: 'np', name: 'Col', order: 0 }],
-    tasks: [{ id: 'nt', planId: 'np', bucketId: 'nb', title: 'X', assigneeId: 'nm', labelIds: ['nl'] }],
+    tasks: [{ id: 'nt', planId: 'np', bucketId: 'nb', title: 'X', assigneeIds: ['nm'], labelIds: ['nl'] }],
     members: [{ id: 'nm', name: 'New Member' }],
     labels: [{ id: 'nl', name: 'New Label', color: '#111' }],
   };
@@ -756,6 +762,115 @@ describe('migrate()', () => {
   it('returns null for an unknown newer version', () => {
     expect(migrate({ version: 99, state: makeState() })).toBeNull();
   });
+
+  describe('v3 → v4 (single assignee becomes a list)', () => {
+    const v3State = () => ({
+      ...makeState(),
+      tasks: {
+        t1: { id: 't1', title: 'Assigned', assigneeId: 'm1', meeting: null },
+        t2: { id: 't2', title: 'Unassigned', assigneeId: null, meeting: null },
+      },
+    });
+
+    it('preserves the existing person as a one-element list', () => {
+      const out = migrate({ version: 3, state: v3State() });
+      expect(out.tasks.t1.assigneeIds).toEqual(['m1']);
+    });
+
+    it('turns an unassigned task into an empty list, never [null]', () => {
+      const out = migrate({ version: 3, state: v3State() });
+      expect(out.tasks.t2.assigneeIds).toEqual([]);
+    });
+
+    it('drops the legacy key so the shape matches makeTask', () => {
+      const out = migrate({ version: 3, state: v3State() });
+      expect(out.tasks.t1).not.toHaveProperty('assigneeId');
+      expect(out.tasks.t2).not.toHaveProperty('assigneeId');
+    });
+
+    // A backup written before priorities existed must still land on v4.
+    it('walks the whole v1 → v2 → v3 → v4 chain', () => {
+      const v1 = { version: 1, state: { ...v3State() } };
+      delete v1.state.priorities;
+      const out = migrate(v1);
+      expect(out).not.toBeNull();
+      expect(out.priorities).toBeDefined();          // v1 → v2
+      expect(out.tasks.t1.meeting).toBeNull();       // v2 → v3
+      expect(out.tasks.t1.assigneeIds).toEqual(['m1']); // v3 → v4
+    });
+  });
+
+  it('upgrades a v2 wrapper by defaulting meeting on every task', () => {
+    const s = makeState();
+    for (const t of Object.values(s.tasks)) delete t.meeting;
+    const out = migrate({ version: 2, state: s });
+    expect(out).not.toBeNull();
+    for (const t of Object.values(out.tasks)) expect(t.meeting).toBeNull();
+  });
+
+  it('preserves an existing meeting through the v2 upgrade', () => {
+    const s = makeState();
+    const [firstId] = Object.keys(s.tasks);
+    s.tasks[firstId].meeting = { id: 'mtg1', subject: 'Kickoff' };
+    const out = migrate({ version: 2, state: s });
+    expect(out.tasks[firstId].meeting).toEqual({ id: 'mtg1', subject: 'Kickoff' });
+  });
+
+  // The chain must still carry the oldest backups all the way forward.
+  it('chains v1 all the way to v3 (priorities AND meeting)', () => {
+    const s = makeState();
+    delete s.priorities;
+    for (const t of Object.values(s.tasks)) delete t.meeting;
+    const out = migrate({ version: 1, state: s });
+    expect(out).not.toBeNull();
+    expect(Object.keys(out.priorities)).toContain('medium');
+    for (const t of Object.values(out.tasks)) expect(t.meeting).toBeNull();
+  });
+
+  it('handles a state with no tasks at all', () => {
+    const out = migrate({ version: 2, state: { ...makeState(), tasks: {} } });
+    expect(out.tasks).toEqual({});
+  });
+});
+
+describe('task meetings', () => {
+  const meeting = {
+    id: 'mtg1', provider: 'teams', subject: 'Design review',
+    start: '2026-08-12T14:00', durationMinutes: 30,
+    joinUrl: null, attendeeIds: ['m1'],
+  };
+
+  it('UPDATE_TASK attaches a meeting to the task', () => {
+    const next = reducer(makeState(), { type: 'UPDATE_TASK', payload: { id: 't1', meeting } });
+    expect(next.tasks.t1.meeting).toEqual(meeting);
+  });
+
+  it('UPDATE_TASK clears a meeting with null', () => {
+    const withMeeting = reducer(makeState(), { type: 'UPDATE_TASK', payload: { id: 't1', meeting } });
+    const cleared = reducer(withMeeting, { type: 'UPDATE_TASK', payload: { id: 't1', meeting: null } });
+    expect(cleared.tasks.t1.meeting).toBeNull();
+  });
+
+  it('attaching a meeting leaves other tasks untouched', () => {
+    const state = makeState();
+    const next = reducer(state, { type: 'UPDATE_TASK', payload: { id: 't1', meeting } });
+    expect(next.tasks.t2).toBe(state.tasks.t2);
+  });
+
+  // A generated occurrence must not inherit a join link for a call that
+  // already happened — same reasoning as resetting the checklist.
+  it('a recurring task does NOT carry its meeting to the next occurrence', () => {
+    const base = makeState();
+    base.tasks.t1 = {
+      ...base.tasks.t1,
+      recurrence: 'weekly', dueDate: '2026-06-10', startDate: null,
+      recurrenceEnd: null, meeting,
+    };
+    const next = reducer(base, { type: 'COMPLETE_RECURRING_TASK', payload: { id: 't1', nextId: 't1b' } });
+    expect(next.tasks.t1.meeting).toEqual(meeting);   // the completed one keeps it
+    expect(next.tasks.t1b.meeting).toBeNull();        // the new one starts clean
+    expect(next.tasks.t1b.dueDate).toBe('2026-06-17');
+  });
 });
 
 describe('DELETE_* strips deleted ids from active filters', () => {
@@ -801,7 +916,7 @@ describe("recurrence end 'on' without a due date (was: infinite series)", () => 
         id: 'r1', planId: 'p1', bucketId: 'b1', title: 'R', completed: false,
         recurrence: 'daily', startDate: '2026-07-04', dueDate: null,
         recurrenceEnd: { type: 'on', date: '2026-07-05' },
-        checklist: [], labelIds: [], assigneeId: null, order: 0,
+        checklist: [], labelIds: [], assigneeIds: [], order: 0,
         updatedAt: '2026-01-01T00:00:00.000Z', ...extra,
       },
     },
@@ -833,7 +948,7 @@ describe('BULK_COMPLETE_TASKS', () => {
       r1: {
         id: 'r1', planId: 'p1', bucketId: 'b1', title: 'Recur', completed: false,
         recurrence: 'weekly', dueDate: '2026-06-10', startDate: null, recurrenceEnd: null,
-        checklist: [{ id: 'c1', text: 's', completed: true }], labelIds: [], assigneeId: null,
+        checklist: [{ id: 'c1', text: 's', completed: true }], labelIds: [], assigneeIds: [],
         order: 5, updatedAt: '2026-01-01T00:00:00.000Z',
       },
     },

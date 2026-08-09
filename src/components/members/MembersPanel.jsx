@@ -19,7 +19,7 @@ export function MembersPanel({ open, onClose, toast }) {
 
   const memberList = Object.values(members);
   const deleteTarget = deleteId ? members[deleteId] : null;
-  const deleteAssignedCount = deleteId ? Object.values(tasks).filter(t => t.assigneeId === deleteId).length : 0;
+  const deleteAssignedCount = deleteId ? Object.values(tasks).filter(t => (t.assigneeIds || []).includes(deleteId)).length : 0;
 
   const resetForm = () => { setEditingId(null); setName(''); setEmail(''); setColor(MEMBER_COLORS[0]); };
 

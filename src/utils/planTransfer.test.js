@@ -11,8 +11,8 @@ const makeBundle = () => ({
     { id: 'b2', planId: 'p1', name: 'Done', order: 1 },
   ],
   tasks: [
-    { id: 't1', planId: 'p1', bucketId: 'b1', title: 'A', assigneeId: 'm1', labelIds: ['l1', 'l2'], completed: false, checklist: [{ id: 'c1', text: 'x', completed: true }] },
-    { id: 't2', planId: 'p1', bucketId: 'b2', title: 'B', assigneeId: null, labelIds: [], completed: true, checklist: [] },
+    { id: 't1', planId: 'p1', bucketId: 'b1', title: 'A', assigneeIds: ['m1'], labelIds: ['l1', 'l2'], completed: false, checklist: [{ id: 'c1', text: 'x', completed: true }] },
+    { id: 't2', planId: 'p1', bucketId: 'b2', title: 'B', assigneeIds: [], labelIds: [], completed: true, checklist: [] },
   ],
   members: [{ id: 'm1', name: 'Alice' }],
   labels: [{ id: 'l1', name: 'FE', color: '#00f' }, { id: 'l2', name: 'BE', color: '#0f0' }],
@@ -69,10 +69,33 @@ describe('transformPlanBundle', () => {
     expect(out.tasks[1].bucketId).toBe(out.buckets[1].id);
   });
 
-  it('rewires task.assigneeId to the new member id; null stays null', () => {
+  it('rewires task.assigneeIds to the new member ids; empty stays empty', () => {
     const out = transformPlanBundle(makeBundle(), makeGen());
-    expect(out.tasks[0].assigneeId).toBe(out.members[0].id);
-    expect(out.tasks[1].assigneeId).toBeNull();
+    expect(out.tasks[0].assigneeIds).toEqual([out.members[0].id]);
+    expect(out.tasks[1].assigneeIds).toEqual([]);
+  });
+
+  it('rewires every assignee on a multi-assignee task', () => {
+    const bundle = makeBundle();
+    bundle.tasks[0].assigneeIds = ['m1', 'm2'];
+    bundle.members = [{ id: 'm1', name: 'A' }, { id: 'm2', name: 'B' }];
+    const out = transformPlanBundle(bundle, makeGen());
+    const newIds = out.members.map(m => m.id);
+    expect(out.tasks[0].assigneeIds).toHaveLength(2);
+    out.tasks[0].assigneeIds.forEach(id => expect(newIds).toContain(id));
+    // No source id survives the transform.
+    expect(out.tasks[0].assigneeIds).not.toContain('m1');
+  });
+
+  // Older per-plan bundles carry a single assigneeId; importing one must not
+  // silently drop the person.
+  it('upgrades a v3 bundle\'s single assigneeId into the list', () => {
+    const bundle = makeBundle();
+    delete bundle.tasks[0].assigneeIds;
+    bundle.tasks[0].assigneeId = 'm1';
+    const out = transformPlanBundle(bundle, makeGen());
+    expect(out.tasks[0].assigneeIds).toEqual([out.members[0].id]);
+    expect(out.tasks[0]).not.toHaveProperty('assigneeId');
   });
 
   it('rewires task.labelIds to the new label ids', () => {
@@ -106,9 +129,9 @@ describe('buildPlanBundle', () => {
     plans: { p1: { id: 'p1', name: 'R' }, p2: { id: 'p2', name: 'Other' } },
     buckets: { b1: { id: 'b1', planId: 'p1' }, bx: { id: 'bx', planId: 'p2' } },
     tasks: {
-      t1: { id: 't1', planId: 'p1', bucketId: 'b1', assigneeId: 'm1', labelIds: ['l1'] },
-      tarch: { id: 'tarch', planId: 'p1', bucketId: 'b1', assigneeId: 'm2', labelIds: ['l2'], archived: true },
-      tx: { id: 'tx', planId: 'p2', bucketId: 'bx', assigneeId: 'm3', labelIds: ['l3'] },
+      t1: { id: 't1', planId: 'p1', bucketId: 'b1', assigneeIds: ['m1'], labelIds: ['l1'] },
+      tarch: { id: 'tarch', planId: 'p1', bucketId: 'b1', assigneeIds: ['m2'], labelIds: ['l2'], archived: true },
+      tx: { id: 'tx', planId: 'p2', bucketId: 'bx', assigneeIds: ['m3'], labelIds: ['l3'] },
     },
     members: { m1: { id: 'm1' }, m2: { id: 'm2' }, m3: { id: 'm3' } },
     labels: { l1: { id: 'l1' }, l2: { id: 'l2' }, l3: { id: 'l3' } },
@@ -152,7 +175,7 @@ describe('transformPlanBundle — archived tasks', () => {
       type: 'planner-plan', version: SCHEMA_VERSION,
       plan: { id: 'p1', name: 'P' },
       buckets: [{ id: 'b1', planId: 'p1', name: 'B', order: 0 }],
-      tasks: [{ id: 'ta', planId: 'p1', bucketId: 'b1', title: 'Archived one', assigneeId: null, labelIds: [], archived: true }],
+      tasks: [{ id: 'ta', planId: 'p1', bucketId: 'b1', title: 'Archived one', assigneeIds: [], labelIds: [], archived: true }],
       members: [],
       labels: [],
     };

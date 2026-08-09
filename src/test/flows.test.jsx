@@ -29,6 +29,101 @@ describe('Bulk actions', () => {
   });
 });
 
+describe('Task meetings', () => {
+  const openTask = async (user) => {
+    await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
+    return screen.findByRole('button', { name: /schedule a meeting/i });
+  };
+
+  it('schedules a meeting and builds a correctly encoded Outlook compose link', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await openTask(user));
+
+    const link = await screen.findByRole('link', { name: /open in outlook/i });
+    const href = link.getAttribute('href');
+
+    expect(href).toMatch(/^https:\/\/outlook\.office\.com\/calendar\/deeplink\/compose\?/);
+    // The retired Teams route must never come back — it serves an error page.
+    expect(href).not.toContain('teams.microsoft.com');
+    // Subject defaults to the task title, space-encoded (never '+').
+    expect(href).toContain('Refactor%20authentication%20module');
+    expect(href.split('?')[1]).not.toContain('+');
+    expect(new URL(href).searchParams.get('online')).toBe('1');
+
+    // First outbound link in the app — must not hand over the opener.
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('offers an Add to calendar fallback that does not depend on any vendor route', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+
+    expect(await screen.findByRole('button', { name: /add to calendar/i })).toBeInTheDocument();
+  });
+
+  it('seeds attendees from the task assignees and keeps the rest behind a picker', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+    await screen.findByRole('link', { name: /open in outlook/i });
+
+    // The assignee is already invited (a removable chip)…
+    expect(await screen.findByRole('button', { name: /remove sam rivera from attendees/i })).toBeInTheDocument();
+    // …and the other members are NOT dumped into the layout as toggle chips.
+    expect(screen.queryByRole('button', { name: /^add alex chen$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add person/i })).toBeInTheDocument();
+  });
+
+  it('adds a non-assignee attendee through the picker', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+    await screen.findByRole('link', { name: /open in outlook/i });
+
+    await user.click(screen.getByRole('button', { name: /add person/i }));
+    await user.type(screen.getByLabelText(/search people/i), 'Alex');
+    await user.click(await screen.findByText('Alex Chen'));
+
+    // Now on the invite, and carried into the Outlook link.
+    expect(await screen.findByRole('button', { name: /remove alex chen from attendees/i })).toBeInTheDocument();
+    const to = new URL(screen.getByRole('link', { name: /open in outlook/i }).getAttribute('href')).searchParams.get('to');
+    expect(to).toContain('alex@company.com');
+  });
+
+  it('a pasted join link becomes a Join button; junk does not', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+
+    const input = await screen.findByLabelText('Meeting join link');
+    await user.type(input, 'https://teams.microsoft.com/l/meetup-join/19%3ameeting');
+
+    const join = await screen.findByRole('link', { name: /join teams/i });
+    expect(join).toHaveAttribute('href', 'https://teams.microsoft.com/l/meetup-join/19%3ameeting');
+
+    await user.clear(input);
+    await user.type(input, 'javascript:alert(1)');
+    expect(screen.queryByRole('link', { name: /^join/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/valid http\(s\) link/i)).toBeInTheDocument();
+  });
+
+  it('removing the meeting returns the section to its empty state', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+
+    expect(await screen.findByLabelText('Meeting subject')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove meeting' }));
+
+    expect(await screen.findByRole('button', { name: /schedule a meeting/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Meeting subject')).not.toBeInTheDocument();
+  });
+});
+
 describe('Quick filters', () => {
   it('Overdue preset shows only overdue incomplete tasks; clearing restores', async () => {
     const user = userEvent.setup();

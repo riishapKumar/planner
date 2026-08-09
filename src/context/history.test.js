@@ -11,8 +11,8 @@ function makePresent() {
     plans:   { p1: { id: 'p1', name: 'Plan 1', color: '#111' } },
     buckets: { b1: { id: 'b1', planId: 'p1', name: 'Bucket 1', order: 0 } },
     tasks: {
-      t1: { id: 't1', planId: 'p1', bucketId: 'b1', title: 'Task 1', assigneeId: null, labelIds: [], order: 0, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
-      t2: { id: 't2', planId: 'p1', bucketId: 'b1', title: 'Task 2', assigneeId: null, labelIds: [], order: 1, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
+      t1: { id: 't1', planId: 'p1', bucketId: 'b1', title: 'Task 1', assigneeIds: [], labelIds: [], order: 0, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
+      t2: { id: 't2', planId: 'p1', bucketId: 'b1', title: 'Task 2', assigneeIds: [], labelIds: [], order: 1, completed: false, updatedAt: '2026-01-01T00:00:00.000Z' },
     },
     members: {},
     labels:  {},
@@ -35,7 +35,7 @@ function addTask(id, title = 'New Task') {
     payload: {
       id, planId: 'p1', bucketId: 'b1', title, description: '',
       priority: 'medium', startDate: null, dueDate: null,
-      assigneeId: null, labelIds: [], checklist: [], notes: '',
+      assigneeIds: [], labelIds: [], checklist: [], notes: '',
       completed: false, order: 99,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     },

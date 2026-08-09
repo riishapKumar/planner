@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { ChevronDown, ChevronRight, Calendar } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { parseISO, format, differenceInDays, addDays, eachDayOfInterval, startOfDay, startOfMonth, endOfMonth, isSameDay, startOfWeek, endOfWeek, addWeeks, startOfQuarter, endOfQuarter } from 'date-fns';
-import { Avatar } from '../ui/Avatar';
+import { AvatarStack } from '../ui/AvatarStack';
 import { EmptyState } from '../ui/EmptyState';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
 import { checklistProgress } from '../../utils/helpers';
@@ -265,7 +265,7 @@ export function GanttView({ onTaskClick }) {
                   <span className="ml-auto text-[10px] text-gray-400">{tasks.length}</span>
                 </button>
                 {!isCollapsed && tasks.map(task => {
-                  const assignee = task.assigneeId ? state.members[task.assigneeId] : null;
+                  const assignees = (task.assigneeIds || []).map(id => state.members[id]).filter(Boolean);
                   const priority = state.priorities[task.priority];
                   return (
                     <button key={task.id} onClick={() => onTaskClick(task)}
@@ -273,7 +273,7 @@ export function GanttView({ onTaskClick }) {
                       style={{ height: ROW_H }}>
                       <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: priority?.color || '#9ca3af' }} />
                       <span className={`text-xs truncate flex-1 ${task.completed ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}>{task.title}</span>
-                      {assignee && <Avatar name={assignee.name} color={assignee.color} size="xs" className="flex-shrink-0" />}
+                      <AvatarStack members={assignees} size="xs" max={2} />
                     </button>
                   );
                 })}

@@ -10,6 +10,8 @@ import { DatePicker } from '../ui/DatePicker';
 import { CustomSelect } from '../ui/CustomSelect';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
+import { MeetingSection } from './MeetingSection';
+import { MemberPicker } from '../ui/MemberPicker';
 
 function LabelChip({ label, onRemove }) {
   return (
@@ -184,9 +186,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
 
   const plan = plans[task.planId];
   const buckets = getBucketsForPlan(task.planId);
-  const assignee = task.assigneeId ? members[task.assigneeId] : null;
   const taskLabels = (task.labelIds || []).map(id => labelMap[id]).filter(Boolean);
-  const memberList = Object.values(members);
   const allLabels = Object.values(labelMap);
 
   const duplicateTask = () => {
@@ -446,24 +446,18 @@ export function TaskDetail({ taskId, onClose, toast }) {
               )}
             </div>
 
-            {/* Assignee */}
+            {/* Meeting */}
+            <MeetingSection task={task} members={state.members} update={update} />
+
+            {/* Assignees */}
             <div>
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Assignee</label>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => update({ assigneeId: null })}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border transition-all ${!task.assigneeId ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-300'}`}
-                >
-                  <User size={12} /> Unassigned
-                </button>
-                {memberList.map(m => (
-                  <button key={m.id} onClick={() => update({ assigneeId: m.id })}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border transition-all ${task.assigneeId === m.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:border-gray-300'}`}>
-                    <Avatar name={m.name} color={m.color} size="xs" />
-                    {m.name.split(' ')[0]}
-                  </button>
-                ))}
-              </div>
+              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Assignees</label>
+              <MemberPicker
+                members={members}
+                selectedIds={task.assigneeIds || []}
+                onChange={(assigneeIds) => update({ assigneeIds })}
+                noun="assignees"
+              />
             </div>
 
             {/* Labels */}
