@@ -137,6 +137,18 @@ describe('MemberPicker', () => {
     expect(rows[0]).toHaveTextContent('Aaron Blake');
   });
 
+  // Two pickers can be on screen at once (assignees + meeting attendees) and a
+  // person can be in both, so the remove controls must not share a name.
+  it('scopes the remove control name with the noun when given', () => {
+    render(<MemberPicker members={few} selectedIds={['m1']} onChange={() => {}} noun="attendees" />);
+    expect(screen.getByRole('button', { name: 'Remove Alex Chen from attendees' })).toBeInTheDocument();
+  });
+
+  it('falls back to a bare remove name without a noun', () => {
+    render(<MemberPicker members={few} selectedIds={['m1']} onChange={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Remove Alex Chen' })).toBeInTheDocument();
+  });
+
   it('shows an empty-state hint when nobody is assigned', () => {
     render(<MemberPicker members={few} selectedIds={[]} onChange={() => {}} emptyText="No one assigned" />);
     expect(screen.getByText(/no one assigned/i)).toBeInTheDocument();

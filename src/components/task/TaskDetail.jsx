@@ -456,6 +456,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                 members={members}
                 selectedIds={task.assigneeIds || []}
                 onChange={(assigneeIds) => update({ assigneeIds })}
+                noun="assignees"
               />
             </div>
 

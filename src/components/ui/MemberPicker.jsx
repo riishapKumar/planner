@@ -17,6 +17,9 @@ export function MemberPicker({
   onToggleUnassigned,
   label = 'Assign',
   emptyText = 'No one assigned',
+  // Distinguishes otherwise-identical control names when more than one picker
+  // is on screen (a person can be both an assignee and a meeting attendee).
+  noun = null,
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -66,7 +69,7 @@ export function MemberPicker({
         <span key={m.id} className="flex items-center gap-1.5 pl-1 pr-1.5 py-1 rounded-lg text-xs border bg-blue-600 text-white border-blue-600">
           <Avatar name={m.name} color={m.color} size="xs" />
           {m.name.split(' ')[0]}
-          <button onClick={() => toggle(m.id)} aria-label={`Remove ${m.name}`} className="p-0.5 rounded hover:bg-white/20 transition-colors">
+          <button onClick={() => toggle(m.id)} aria-label={noun ? `Remove ${m.name} from ${noun}` : `Remove ${m.name}`} className="p-0.5 rounded hover:bg-white/20 transition-colors">
             <X size={11} />
           </button>
         </span>

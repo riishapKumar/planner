@@ -65,6 +65,35 @@ describe('Task meetings', () => {
     expect(await screen.findByRole('button', { name: /add to calendar/i })).toBeInTheDocument();
   });
 
+  it('seeds attendees from the task assignees and keeps the rest behind a picker', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+    await screen.findByRole('link', { name: /open in outlook/i });
+
+    // The assignee is already invited (a removable chip)…
+    expect(await screen.findByRole('button', { name: /remove sam rivera from attendees/i })).toBeInTheDocument();
+    // …and the other members are NOT dumped into the layout as toggle chips.
+    expect(screen.queryByRole('button', { name: /^add alex chen$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /add person/i })).toBeInTheDocument();
+  });
+
+  it('adds a non-assignee attendee through the picker', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await openTask(user));
+    await screen.findByRole('link', { name: /open in outlook/i });
+
+    await user.click(screen.getByRole('button', { name: /add person/i }));
+    await user.type(screen.getByLabelText(/search people/i), 'Alex');
+    await user.click(await screen.findByText('Alex Chen'));
+
+    // Now on the invite, and carried into the Outlook link.
+    expect(await screen.findByRole('button', { name: /remove alex chen from attendees/i })).toBeInTheDocument();
+    const to = new URL(screen.getByRole('link', { name: /open in outlook/i }).getAttribute('href')).searchParams.get('to');
+    expect(to).toContain('alex@company.com');
+  });
+
   it('a pasted join link becomes a Join button; junk does not', async () => {
     const user = userEvent.setup();
     render(<App />);

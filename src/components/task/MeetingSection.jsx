@@ -1,7 +1,7 @@
-import { Video, Trash2, ExternalLink, Link2, CalendarPlus } from 'lucide-react';
+import { Video, Trash2, ExternalLink, Link2, CalendarPlus, Users } from 'lucide-react';
 import { generateId } from '../../utils/helpers';
 import { today } from '../../utils/dates';
-import { Avatar } from '../ui/Avatar';
+import { MemberPicker } from '../ui/MemberPicker';
 import { DatePicker } from '../ui/DatePicker';
 import { CustomSelect } from '../ui/CustomSelect';
 import { getProvider, makeMeeting, DURATION_OPTIONS } from '../../utils/meetings/providers';
@@ -55,10 +55,12 @@ export function MeetingSection({ task, members, update }) {
   const joinable = isSafeJoinUrl(meeting.joinUrl);
   const joinLabel = joinable ? providerLabel(detectProvider(meeting.joinUrl)) : null;
 
-  const toggleAttendee = (id) => {
-    const current = meeting.attendeeIds || [];
-    setMeeting({ attendeeIds: current.includes(id) ? current.filter(a => a !== id) : [...current, id] });
-  };
+  // People on the task who aren't on the invite (assignees added after the
+  // meeting was created).
+  const unlistedAssignees = (task.assigneeIds || [])
+    .filter(id => !(meeting.attendeeIds || []).includes(id))
+    .map(id => members[id])
+    .filter(Boolean);
 
   return (
     <div>
@@ -104,25 +106,26 @@ export function MeetingSection({ task, members, update }) {
         {memberList.length > 0 && (
           <div>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-1.5">Attendees</p>
-            <div className="flex flex-wrap gap-1.5">
-              {memberList.map(m => {
-                const on = (meeting.attendeeIds || []).includes(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    onClick={() => toggleAttendee(m.id)}
-                    aria-pressed={on}
-                    aria-label={`${on ? 'Remove' : 'Add'} ${m.name}`}
-                    className={`flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border transition-colors ${on
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                      : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                  >
-                    <Avatar name={m.name} color={m.color} size="xs" />
-                    <span className="text-[11px] font-medium">{m.name}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <MemberPicker
+              members={members}
+              selectedIds={meeting.attendeeIds || []}
+              onChange={(attendeeIds) => setMeeting({ attendeeIds })}
+              label="Add person"
+              emptyText="No attendees yet"
+              noun="attendees"
+            />
+            {/* Assignees seed the list when the meeting is created; if people
+                join the task afterwards, offer them rather than silently
+                rewriting a list the user may have curated. */}
+            {unlistedAssignees.length > 0 && (
+              <button
+                onClick={() => setMeeting({ attendeeIds: [...(meeting.attendeeIds || []), ...unlistedAssignees.map(m => m.id)] })}
+                className="mt-1.5 flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <Users size={11} />
+                Add {unlistedAssignees.length === 1 ? unlistedAssignees[0].name : `${unlistedAssignees.length} task assignees`}
+              </button>
+            )}
             {missing.length > 0 && (
               <p className="text-[11px] text-amber-600 dark:text-amber-500 mt-1.5">
                 No email on file for {missing.join(', ')} — they won't be invited. Add one in Members.
