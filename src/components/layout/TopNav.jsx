@@ -74,7 +74,8 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
     // import must always surface as a toast, never an unhandled error.
     let migrated;
     try {
-      migrated = migrate(wrapper);
+      // Single reference instant for the whole repair, same as the load path.
+      migrated = migrate(wrapper, { now: new Date().toISOString() });
     } catch {
       migrated = null;
     }

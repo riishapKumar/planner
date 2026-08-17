@@ -5,6 +5,9 @@ drag-and-drop boards, Gantt and calendar views, recurring tasks, archive,
 undo/redo, and per-plan / whole-workspace export-import. State is local-first
 (persisted to `localStorage`); there is no backend.
 
+The persisted shape, migration guarantees, and how damaged backups are repaired
+are documented in [docs/data-schema.md](docs/data-schema.md).
+
 ## Development
 
 ```bash

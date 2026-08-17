@@ -134,6 +134,15 @@ export function MeetingSection({ task, members, update }) {
           </div>
         )}
 
+        {/* A recovered meeting can arrive without a date rather than with an
+            invented one. It stays fully editable, but nothing can be sent or
+            exported until a real date is chosen. */}
+        {!meeting.start && (
+          <p className="text-[11px] text-amber-600 dark:text-amber-500">
+            This meeting has no date yet — pick one to send the invite or add it to a calendar.
+          </p>
+        )}
+
         <div className="flex flex-col sm:flex-row gap-2 pt-0.5">
           {scheduleAction?.url && (
             <a
@@ -147,7 +156,8 @@ export function MeetingSection({ task, members, update }) {
           )}
           <button
             onClick={() => downloadIcs({ ...meeting, attendeeEmails: resolveAttendeeEmails(meeting.attendeeIds, members).emails })}
-            className="flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
+            disabled={!meeting.start}
+            className="flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
           >
             <CalendarPlus size={14} /> Add to calendar
           </button>
