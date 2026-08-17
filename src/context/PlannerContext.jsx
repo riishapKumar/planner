@@ -2,6 +2,11 @@ import React, { createContext, useContext, useReducer, useState, useEffect, useC
 import { addDays, addMonths, parseISO, format, getDate, setDate, getDaysInMonth } from 'date-fns';
 import { generateSeedData } from '../utils/seed';
 import { defaultPriorities } from '../utils/colors';
+import { normalizeState } from './normalize';
+
+// Re-exported so existing importers (tests, migrate callers) keep working after
+// the two-pass implementation moved into its own module.
+export { normalizeState };
 
 const PlannerContext = createContext(null);
 const STORAGE_KEY = 'planner_v1';
@@ -15,104 +20,13 @@ export function validateState(obj) {
   return typeof obj.currentView === 'string';
 }
 
-// Repair, don't reject. validateState only proves the slices are objects, so a
-// hand-edited or truncated backup could still carry a record missing `title`
-// or `createdAt` and crash a consumer that assumes a string (the sidebar sorts
-// on `createdAt.localeCompare`). Rejecting the file would drop the user to
-// seed data and cost them everything; filling the gaps costs them nothing.
-// Records without a usable string id are dropped — nothing can address them.
-export function normalizeState(state) {
-  const now = new Date().toISOString();
-  const str = (v, fallback) => (typeof v === 'string' ? v : fallback);
-  const arr = (v) => (Array.isArray(v) ? v : []);
-  const strArr = (v) => arr(v).filter(x => typeof x === 'string');
-  const src = state && typeof state === 'object' ? state : {};
-
-  // The map KEY is the identity, not `record.id`. A record whose id disagrees
-  // with its key renders through Object.values() but can never be updated or
-  // deleted, because every reducer case looks the entity up by key — so the id
-  // is rewritten to match, and a missing id is recovered from the key rather
-  // than costing the user the record.
-  const records = (slice, fix) => {
-    const out = {};
-    if (!slice || typeof slice !== 'object') return out;
-    for (const [key, r] of Object.entries(slice)) {
-      if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
-      out[key] = fix({ ...r, id: key });
-    }
-    return out;
-  };
-
-  const priorities = records(src.priorities, p => ({
-    ...p,
-    name: str(p.name, 'Priority'),
-    color: str(p.color, '#9ca3af'),
-    order: typeof p.order === 'number' ? p.order : 0,
-  }));
-
-  const f = src.filters && typeof src.filters === 'object' ? src.filters : {};
-
-  return {
-    ...src,
-    plans: records(src.plans, p => ({
-      ...p,
-      name: str(p.name, 'Untitled plan'),
-      createdAt: str(p.createdAt, now),
-    })),
-    buckets: records(src.buckets, b => ({
-      ...b,
-      name: str(b.name, 'Untitled bucket'),
-      order: typeof b.order === 'number' ? b.order : 0,
-    })),
-    tasks: records(src.tasks, t => ({
-      ...t,
-      title: str(t.title, 'Untitled task'),
-      labelIds: strArr(t.labelIds),
-      assigneeIds: strArr(t.assigneeIds),
-      // Array contents matter too: the checklist renders per item and the
-      // progress helper counts `completed`, so a malformed entry would break
-      // the row it appears in.
-      checklist: arr(t.checklist)
-        .filter(c => c && typeof c === 'object')
-        .map((c, i) => ({ ...c, id: str(c.id, `check-${i}`), text: str(c.text, ''), completed: !!c.completed })),
-      notesList: arr(t.notesList)
-        .filter(n => n && typeof n === 'object')
-        .map((n, i) => ({
-          ...n,
-          id: str(n.id, `note-${i}`),
-          text: str(n.text, ''),
-          authorName: str(n.authorName, 'Unknown'),
-          createdAt: str(n.createdAt, now),
-          updatedAt: str(n.updatedAt, now),
-        })),
-      createdAt: str(t.createdAt, now),
-      updatedAt: str(t.updatedAt, now),
-    })),
-    members: records(src.members, m => ({ ...m, name: str(m.name, 'Unknown member') })),
-    labels: records(src.labels, l => ({ ...l, name: str(l.name, 'Label'), color: str(l.color, '#9ca3af') })),
-    // Every task carries a priority id and the pickers read this slice, so an
-    // empty or unusable one would leave the UI with no priorities at all.
-    priorities: Object.keys(priorities).length ? priorities : defaultPriorities(),
-    // filters is read directly (`f.labelIds.length`) with no guards, so a null
-    // array here crashes the board rather than degrading.
-    filters: {
-      ...EMPTY_FILTERS,
-      ...f,
-      search: str(f.search, ''),
-      priorities: strArr(f.priorities),
-      // `null` is meaningful here — it's the Unassigned filter.
-      assigneeIds: arr(f.assigneeIds).filter(x => x === null || typeof x === 'string'),
-      labelIds: strArr(f.labelIds),
-      dueDateStart: str(f.dueDateStart, null),
-      dueDateEnd: str(f.dueDateEnd, null),
-      completionStatus: ['all', 'completed', 'incomplete'].includes(f.completionStatus) ? f.completionStatus : 'all',
-    },
-    currentView: str(src.currentView, 'board'),
-    darkMode: !!src.darkMode,
-    sidebarCollapsed: !!src.sidebarCollapsed,
-    currentPlanId: typeof src.currentPlanId === 'string' ? src.currentPlanId : null,
-  };
-}
+// Migration stages run BEFORE normalization, so they must tolerate whatever a
+// hand-edited file contains: a null task, a primitive, a `tasks` slice that
+// isn't even an object. Malformed values are carried through untouched for
+// normalizeState to drop — dereferencing them here would throw before repair
+// could happen.
+const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const taskEntries = (state) => (isRecord(state.tasks) ? Object.entries(state.tasks) : []);
 
 // Forward-migrate a stored wrapper to the current schema. Returns the inner
 // state at SCHEMA_VERSION, or null if it can't be migrated. Exported so file
@@ -135,8 +49,8 @@ export function migrate(wrapper) {
     // is already safe — this just normalizes the shape so exports and the
     // task factory agree.
     const tasks = {};
-    for (const [id, t] of Object.entries(state.tasks || {})) {
-      tasks[id] = t.meeting === undefined ? { ...t, meeting: null } : t;
+    for (const [id, t] of taskEntries(state)) {
+      tasks[id] = isRecord(t) && t.meeting === undefined ? { ...t, meeting: null } : t;
     }
     state = { ...state, tasks };
     version = 3;
@@ -146,7 +60,8 @@ export function migrate(wrapper) {
     // existing person; `null` (unassigned) becomes an empty list. filters carry
     // the same rename so saved/quick filters keep working.
     const tasks = {};
-    for (const [id, t] of Object.entries(state.tasks || {})) {
+    for (const [id, t] of taskEntries(state)) {
+      if (!isRecord(t)) { tasks[id] = t; continue; }
       const { assigneeId, ...rest } = t;
       tasks[id] = { ...rest, assigneeIds: assigneeId ? [assigneeId] : (t.assigneeIds || []) };
     }
