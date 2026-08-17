@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateId, getInitials, clamp, defaultPriorityId, makeTask, checklistProgress } from './helpers';
+import { generateId, getInitials, defaultPriorityId, makeTask, checklistProgress } from './helpers';
 
 describe('generateId', () => {
   it('generates unique lowercase alphanumeric ids', () => {
@@ -14,12 +14,6 @@ describe('getInitials', () => {
   it('single word gives one initial', () => expect(getInitials('Alex')).toBe('A'));
   it('caps at two initials for long names', () => expect(getInitials('Jean Claude Van Damme')).toBe('JC'));
   it('falls back to ? for empty', () => expect(getInitials('')).toBe('?'));
-});
-
-describe('clamp', () => {
-  it('clamps below', () => expect(clamp(-5, 0, 10)).toBe(0));
-  it('clamps above', () => expect(clamp(15, 0, 10)).toBe(10));
-  it('passes through in range', () => expect(clamp(5, 0, 10)).toBe(5));
 });
 
 describe('defaultPriorityId', () => {

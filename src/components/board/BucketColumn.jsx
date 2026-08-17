@@ -39,13 +39,22 @@ function AddTaskInline({ bucketId, planId, onDone }) {
   );
 }
 
-export function BucketColumn({ bucket, tasks, onTaskClick, toast, selectedIds, onToggleSelect, selectionActive }) {
+// `tasks` is the FILTERED list this column renders. `totalTaskCount` is how
+// many the bucket really holds — deletion removes all of them, so anything
+// describing the delete must count from the total, never from what's visible.
+export function BucketColumn({ bucket, tasks, totalTaskCount = tasks.length, onTaskClick, toast, selectedIds, onToggleSelect, selectionActive, dragDisabled = false }) {
   const { dispatch } = usePlanner();
   const [addingTask, setAddingTask] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renamingOpen, setRenamingOpen] = useState(false);
   const [renameVal, setRenameVal] = useState(bucket.name);
   const [deleteOpen, setDeleteOpen] = useState(false);
+
+  // Deleting takes the whole bucket, so say so — and call out the tasks the
+  // active filter is hiding, which would otherwise vanish unannounced.
+  const hiddenCount = Math.max(0, totalTaskCount - tasks.length);
+  const deleteMessage = `This will delete "${bucket.name}" and all ${totalTaskCount} task${totalTaskCount === 1 ? '' : 's'} inside it`
+    + (hiddenCount > 0 ? ` — including ${hiddenCount} hidden by the current filter.` : '.');
 
   const { setNodeRef, attributes, listeners, transform, transition, isDragging, isOver } = useSortable({
     id: bucket.id,
@@ -103,7 +112,7 @@ export function BucketColumn({ bucket, tasks, onTaskClick, toast, selectedIds, o
           </button>
           {menuOpen && (
             <>
-              <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
+              <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
               <div className="absolute right-0 top-7 z-20 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 py-1 min-w-44 animate-fade-in">
                 <button onClick={() => { setRenamingOpen(true); setMenuOpen(false); }} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
                   <Edit3 size={13} /> Rename
@@ -143,7 +152,7 @@ export function BucketColumn({ bucket, tasks, onTaskClick, toast, selectedIds, o
         <SortableContext items={tasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
           <div className="space-y-2">
             {tasks.map(task => (
-              <TaskCard key={task.id} task={task} onClick={onTaskClick}
+              <TaskCard key={task.id} task={task} onClick={onTaskClick} dragDisabled={dragDisabled}
                 selected={!!selectedIds?.has(task.id)} onToggleSelect={onToggleSelect} selectionActive={selectionActive} />
             ))}
           </div>
@@ -173,7 +182,7 @@ export function BucketColumn({ bucket, tasks, onTaskClick, toast, selectedIds, o
 
       <ConfirmDialog
         open={deleteOpen} onClose={() => setDeleteOpen(false)} onConfirm={handleDelete}
-        title="Delete bucket?" message={`This will delete "${bucket.name}" and all ${tasks.length} task(s) inside it.`}
+        title="Delete bucket?" message={deleteMessage}
       />
     </div>
   );

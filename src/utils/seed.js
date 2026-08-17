@@ -1,6 +1,6 @@
 import { generateId } from './helpers';
 import { getMemberColor, defaultPriorities } from './colors';
-import { format, addDays, subDays } from 'date-fns';
+import { format, addDays } from 'date-fns';
 
 function d(offset) {
   return format(addDays(new Date(), offset), 'yyyy-MM-dd');

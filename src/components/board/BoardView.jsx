@@ -13,7 +13,6 @@ import { buildPlanBundle, downloadPlanBundle, validatePlanBundle, transformPlanB
 import { BucketColumn } from './BucketColumn';
 import { TaskCardOverlay } from './TaskCard';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
-import { Avatar } from '../ui/Avatar';
 import { MemberPicker } from '../ui/MemberPicker';
 import { EmptyState } from '../ui/EmptyState';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -47,7 +46,7 @@ function FilterPanel({ onClose }) {
     <div className="absolute top-10 left-0 z-30 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-4 w-72 animate-fade-in">
       <div className="flex items-center justify-between mb-4">
         <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">Filters</span>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={14} /></button>
+        <button onClick={onClose} aria-label="Close filters" className="text-gray-400 hover:text-gray-600"><X size={14} /></button>
       </div>
 
       {/* Quick filters */}
@@ -149,7 +148,7 @@ function FilterPanel({ onClose }) {
 
 export function BoardView({ onTaskClick, toast }) {
   const { state, dispatch, getBucketsForPlan, getTasksForBucket, applyFilters, hasActiveFilters } = usePlanner();
-  const { currentPlanId, currentView, plans } = state;
+  const { currentPlanId, plans } = state;
   const [filterOpen, setFilterOpen] = useState(false);
   const [activeTask, setActiveTask] = useState(null);
   const [sortBy, setSortBy] = useState('manual');
@@ -393,6 +392,8 @@ export function BoardView({ onTaskClick, toast }) {
             className="text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
           >
             <option value="manual">Manual order</option>
+            {/* Non-manual sorts drive position from the sort key, so
+                drag-to-reorder is disabled while one is active. */}
             <option value="priority">Priority</option>
             <option value="dueDate">Due date</option>
             <option value="title">Title</option>
@@ -405,13 +406,13 @@ export function BoardView({ onTaskClick, toast }) {
             {(state.filters.priorities || []).map(p => (
               <span key={p} className="flex items-center gap-1 px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full text-xs">
                 {state.priorities[p]?.name}
-                <button onClick={() => dispatch({ type: 'SET_FILTER', payload: { priorities: state.filters.priorities.filter(x => x !== p) } })}><X size={10} /></button>
+                <button aria-label={`Remove ${state.priorities[p]?.name ?? 'priority'} filter`} onClick={() => dispatch({ type: 'SET_FILTER', payload: { priorities: state.filters.priorities.filter(x => x !== p) } })}><X size={10} /></button>
               </span>
             ))}
             {state.filters.completionStatus !== 'all' && (
               <span className="flex items-center gap-1 px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full text-xs capitalize">
                 {state.filters.completionStatus}
-                <button onClick={() => dispatch({ type: 'SET_FILTER', payload: { completionStatus: 'all' } })}><X size={10} /></button>
+                <button aria-label={`Remove ${state.filters.completionStatus} filter`} onClick={() => dispatch({ type: 'SET_FILTER', payload: { completionStatus: 'all' } })}><X size={10} /></button>
               </span>
             )}
             <button onClick={() => dispatch({ type: 'CLEAR_FILTERS' })} className="text-xs text-gray-400 hover:text-red-500 transition-colors">Clear all</button>
@@ -444,7 +445,7 @@ export function BoardView({ onTaskClick, toast }) {
           </button>
           {boardMenuOpen && (
             <>
-              <div className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
+              <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
               <div className="absolute right-0 top-10 z-20 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 py-1 min-w-48 animate-fade-in">
                 <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Sort by</p>
                 {[['manual', 'Manual order'], ['priority', 'Priority'], ['dueDate', 'Due date'], ['title', 'Title']].map(([v, l]) => (
@@ -497,6 +498,8 @@ export function BoardView({ onTaskClick, toast }) {
                     <BucketColumn
                       bucket={bucket}
                       tasks={getFilteredTasksForBucket(bucket.id)}
+                      totalTaskCount={(allTasksByBucket[bucket.id] || []).length}
+                      dragDisabled={sortBy !== 'manual'}
                       onTaskClick={onTaskClick}
                       toast={toast}
                       selectedIds={selectedIds}

@@ -7,13 +7,18 @@ import { PriorityBadge } from '../ui/PriorityBadge';
 import { checklistProgress } from '../../utils/helpers';
 import { formatDate, isOverdue, isToday, parseISO } from '../../utils/dates';
 
-export function TaskCard({ task, onClick, selected = false, onToggleSelect, selectionActive = false }) {
+export function TaskCard({ task, onClick, selected = false, onToggleSelect, selectionActive = false, dragDisabled = false }) {
   const { state } = usePlanner();
   const { members, labels: labelMap, priorities } = state;
 
+  // While a column is auto-sorted, position on screen is derived from the sort
+  // key, not from `order`. Dragging would write a manual order the user never
+  // chose and the card would spring back to its sorted slot, so reordering is
+  // switched off until they return to Manual.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     data: { type: 'task', task },
+    disabled: dragDisabled,
   });
 
   const style = {
@@ -30,14 +35,10 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
   const { done: checkDone, total: checkTotal } = checklistProgress(task);
   const taskLabels = (task.labelIds || []).map(id => labelMap[id]).filter(Boolean);
 
-  const handleCheck = (e) => {
-    e.stopPropagation();
-    // handled via onClick + state in parent
-  };
-
   const handleActivate = () => { if (selectionActive) onToggleSelect?.(task.id); else onClick(task); };
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- dnd-kit's {...attributes} supplies role="button" and tabIndex; the rule can't see through the spread
     <div
       ref={setNodeRef}
       style={style}

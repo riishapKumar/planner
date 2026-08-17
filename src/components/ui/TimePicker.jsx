@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Clock } from 'lucide-react';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 // Replaces <input type="time">. The native control's dropdown is browser
 // chrome rendered outside the document, so it can't be styled — it showed up
@@ -15,6 +16,8 @@ export function TimePicker({ value, onChange, ariaLabel = 'Time', className = ''
   const [open, setOpen] = useState(false);
   const listRef = useRef(null);
   const ref = useOutsideClick(() => setOpen(false), open);
+  // Shared Escape stack: closes this popover only, leaving the drawer open.
+  useEscapeClose(open, () => setOpen(false));
 
   const options = useMemo(() => {
     const out = [];
@@ -40,7 +43,6 @@ export function TimePicker({ value, onChange, ariaLabel = 'Time', className = ''
     <div
       className={`relative ${className}`}
       ref={ref}
-      onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}
     >
       <button
         type="button"

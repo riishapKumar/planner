@@ -150,7 +150,9 @@ function AppInner() {
   // Keep a live ref to state so the hashchange listener (registered once) reads
   // current values rather than a stale closure.
   const stateRef = useRef(state);
-  stateRef.current = state;
+  // Synced after commit, not during render. Both readers (the hashchange
+  // listener and palette commands) run from user events, so the ref is current.
+  useEffect(() => { stateRef.current = state; });
 
   const buildHash = () => {
     if (currentView === 'mytasks') return '#/my-tasks';
@@ -232,7 +234,10 @@ function AppInner() {
     Object.values(state.tasks).filter(t => !t.archived && !state.plans[t.planId]?.archived).forEach(t => {
       const plan = state.plans[t.planId];
       list.push({ id: 'task-' + t.id, section: 'Task', label: t.title, keywords: plan ? plan.name : '', run: () => {
-        if (t.planId !== stateRef.current.currentPlanId) dispatch({ type: 'SET_CURRENT_PLAN', payload: t.planId });
+        // currentPlanId is a dependency of this memo, so it's already current —
+        // the ref was redundant here (it's still needed by the hashchange
+        // listener below, which is registered once and would go stale).
+        if (t.planId !== currentPlanId) dispatch({ type: 'SET_CURRENT_PLAN', payload: t.planId });
         setSelectedTaskId(t.id);
       } });
     });
@@ -247,7 +252,7 @@ function AppInner() {
 
       {saveFailed && (
         <div role="alert" className="flex-shrink-0 bg-red-600 text-white text-sm px-4 py-1.5 text-center">
-          Changes aren't being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
+          Changes aren&apos;t being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
         </div>
       )}
 

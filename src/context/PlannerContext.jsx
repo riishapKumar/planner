@@ -15,6 +15,53 @@ export function validateState(obj) {
   return typeof obj.currentView === 'string';
 }
 
+// Repair, don't reject. validateState only proves the slices are objects, so a
+// hand-edited or truncated backup could still carry a record missing `title`
+// or `createdAt` and crash a consumer that assumes a string (the sidebar sorts
+// on `createdAt.localeCompare`). Rejecting the file would drop the user to
+// seed data and cost them everything; filling the gaps costs them nothing.
+// Records without a usable string id are dropped — nothing can address them.
+export function normalizeState(state) {
+  const now = new Date().toISOString();
+  const str = (v, fallback) => (typeof v === 'string' ? v : fallback);
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const records = (slice, fix) => {
+    const out = {};
+    for (const [key, r] of Object.entries(slice || {})) {
+      if (!r || typeof r !== 'object' || typeof r.id !== 'string') continue;
+      out[key] = fix(r);
+    }
+    return out;
+  };
+
+  return {
+    ...state,
+    plans: records(state.plans, p => ({
+      ...p,
+      name: str(p.name, 'Untitled plan'),
+      createdAt: str(p.createdAt, now),
+    })),
+    buckets: records(state.buckets, b => ({ ...b, name: str(b.name, 'Untitled bucket') })),
+    tasks: records(state.tasks, t => ({
+      ...t,
+      title: str(t.title, 'Untitled task'),
+      labelIds: arr(t.labelIds),
+      assigneeIds: arr(t.assigneeIds),
+      checklist: arr(t.checklist),
+      notesList: arr(t.notesList),
+      createdAt: str(t.createdAt, now),
+      updatedAt: str(t.updatedAt, now),
+    })),
+    members: records(state.members, m => ({ ...m, name: str(m.name, 'Unknown member') })),
+    labels: records(state.labels, l => ({ ...l, name: str(l.name, 'Label') })),
+    priorities: records(state.priorities, p => ({
+      ...p,
+      name: str(p.name, 'Priority'),
+      color: str(p.color, '#9ca3af'),
+    })),
+  };
+}
+
 // Forward-migrate a stored wrapper to the current schema. Returns the inner
 // state at SCHEMA_VERSION, or null if it can't be migrated. Exported so file
 // imports (workspace backups) get the same upgrade path as localStorage loads.
@@ -50,7 +97,9 @@ export function migrate(wrapper) {
     state = { ...state, tasks };
     version = 4;
   }
-  return version === SCHEMA_VERSION ? state : null;
+  // Every entry point that trusts stored data goes through here (localStorage
+  // load and workspace file import), so this is the one place to repair it.
+  return version === SCHEMA_VERSION ? normalizeState(state) : null;
 }
 
 // If stored data exists but can't be used (corrupt JSON, unknown newer version,
@@ -543,7 +592,10 @@ export function PlannerProvider({ children }) {
   const [saveFailed, setSaveFailed] = useState(false);
   const saveRef = useRef(null);
   const latestStateRef = useRef(state);
-  latestStateRef.current = state;
+  // Synced after commit rather than during render. The only reader is the
+  // pagehide/unmount flush, which runs long after effects, so it still sees
+  // the newest committed state.
+  useEffect(() => { latestStateRef.current = state; });
 
   useEffect(() => {
     clearTimeout(saveRef.current);

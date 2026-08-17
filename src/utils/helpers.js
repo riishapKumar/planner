@@ -12,10 +12,6 @@ export function getInitials(name) {
     .slice(0, 2);
 }
 
-export function clamp(val, min, max) {
-  return Math.min(Math.max(val, min), max);
-}
-
 // First priority by display order — the default for new tasks.
 export function defaultPriorityId(priorities) {
   return Object.values(priorities || {}).sort((a, b) => a.order - b.order)[0]?.id || 'medium';
