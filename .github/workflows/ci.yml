@@ -16,6 +16,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # `lint` is `eslint . --max-warnings 0` — warnings fail the build.
       - run: npm run lint
       - run: npm run build
       - run: npm run test:run

@@ -48,15 +48,23 @@ export default [
       // point; not focusing it would strand keyboard users mid-flow.
       'jsx-a11y/no-autofocus': 'off',
 
-      // React Compiler rules, new in eslint-plugin-react-hooks v6. They flag
-      // real purity issues, but every current hit is in working, tested code
-      // (the latest-ref idiom, `new Date()` in render, effects that sync
-      // derived state). Warnings keep them visible for staged cleanup instead
-      // of blocking CI behind a large, risky refactor. `refs` is fixed and
-      // stays an error so the idiom doesn't creep back.
-      'react-hooks/purity': 'warn',
-      'react-hooks/set-state-in-effect': 'warn',
-      'react-hooks/preserve-manual-memoization': 'warn',
+      // React Compiler readiness rules, new in eslint-plugin-react-hooks v6.
+      // This app does not use the compiler, and both rules fire only on
+      // patterns that are correct without it:
+      //
+      //  - set-state-in-effect: every hit is the "reset local state when the
+      //    input changes" pattern (a drawer switching tasks, a popover
+      //    reopening). The compiler-friendly rewrites are `key` remounting or
+      //    derive-during-render, both of which would churn working, tested
+      //    components for no behavioural gain today.
+      //  - preserve-manual-memoization: reports that the compiler *would have*
+      //    skipped a useMemo it can't verify. Meaningless while the compiler
+      //    is off, and the memo is deliberate (see BoardView's filter/sort).
+      //
+      // Revisit both if React Compiler is ever adopted. `refs` and `purity`
+      // stay on: those flag genuine correctness issues and are clean.
+      'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/preserve-manual-memoization': 'off',
     },
   },
 

@@ -38,34 +38,28 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
   const handleActivate = () => { if (selectionActive) onToggleSelect?.(task.id); else onClick(task); };
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- dnd-kit's {...attributes} supplies role="button" and tabIndex; the rule can't see through the spread
-    <div
-      ref={setNodeRef}
-      style={style}
-      {...attributes}
-      {...listeners}
-      onClick={handleActivate}
-      onKeyDown={(e) => {
-        // Enter opens (or toggles selection); Space (and arrows while dragging)
-        // drive the dnd-kit keyboard sensor for reordering.
-        if (e.key === 'Enter') { e.preventDefault(); handleActivate(); return; }
-        listeners?.onKeyDown?.(e);
-      }}
-      aria-label={selectionActive ? `Select task: ${task.title}` : `Open task: ${task.title}`}
-      className={`group relative overflow-hidden bg-white dark:bg-gray-800 rounded-xl border shadow-sm hover:shadow-md transition-all duration-150 cursor-pointer select-none
-        ${selected ? 'border-blue-500 ring-2 ring-blue-500/40' : task.completed ? 'opacity-60 border-gray-200 dark:border-gray-700' : 'border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-600'}
-        ${isDragging ? 'shadow-xl rotate-1 z-50' : ''}
-      `}
-    >
-      {/* Selection checkbox */}
-      <button
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => { e.stopPropagation(); onToggleSelect?.(task.id); }}
-        aria-label={selected ? `Deselect ${task.title}` : `Select ${task.title}`}
-        className={`absolute top-1.5 left-1.5 z-20 p-0.5 rounded bg-white/90 dark:bg-gray-800/90 text-gray-400 hover:text-blue-600 transition-opacity ${selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+    // The checkbox is a SIBLING of the card, not a child. dnd-kit gives the
+    // card role="button", and a button inside a button is invalid nesting that
+    // axe flags — it was also why Enter on the checkbox used to open the task.
+    // The wrapper carries the drag transform so both move together.
+    <div ref={setNodeRef} style={style} className={`group relative ${isDragging ? 'z-50' : ''}`}>
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- dnd-kit's {...attributes} supplies role="button" and tabIndex; the rule can't see through the spread */}
+      <div
+        {...attributes}
+        {...listeners}
+        onClick={handleActivate}
+        onKeyDown={(e) => {
+          // Enter opens (or toggles selection); Space (and arrows while
+          // dragging) drive the dnd-kit keyboard sensor for reordering.
+          if (e.key === 'Enter') { e.preventDefault(); handleActivate(); return; }
+          listeners?.onKeyDown?.(e);
+        }}
+        aria-label={selectionActive ? `Select task: ${task.title}` : `Open task: ${task.title}`}
+        className={`overflow-hidden bg-white dark:bg-gray-800 rounded-xl border shadow-sm hover:shadow-md transition-all duration-150 cursor-pointer select-none
+          ${selected ? 'border-blue-500 ring-2 ring-blue-500/40' : task.completed ? 'opacity-60 border-gray-200 dark:border-gray-700' : 'border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-600'}
+          ${isDragging ? 'shadow-xl rotate-1' : ''}
+        `}
       >
-        {selected ? <CheckSquare size={15} className="text-blue-600" /> : <Square size={15} />}
-      </button>
 
       {/* Priority accent line — full width; the card's overflow-hidden clips it to the rounded top */}
       <div className="h-1" style={{ backgroundColor: accent }} />
@@ -131,6 +125,17 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
           </div>
         )}
       </div>
+      </div>
+
+      {/* Selection checkbox — overlays the card but sits outside it in the DOM. */}
+      <button
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); onToggleSelect?.(task.id); }}
+        aria-label={selected ? `Deselect ${task.title}` : `Select ${task.title}`}
+        className={`absolute top-1.5 left-1.5 z-20 p-0.5 rounded bg-white/90 dark:bg-gray-800/90 text-gray-400 hover:text-blue-600 transition-opacity ${selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+      >
+        {selected ? <CheckSquare size={15} className="text-blue-600" /> : <Square size={15} />}
+      </button>
     </div>
   );
 }

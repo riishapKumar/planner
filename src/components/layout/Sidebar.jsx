@@ -97,7 +97,7 @@ function CreatePlanModal({ open, onClose, onAdd, onImport, plan, onSave }) {
           className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
           <Upload size={14} /> Import plan from file
         </button>
-        <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={handleFile} />
+        <input ref={fileRef} type="file" accept=".json" aria-label="Import plan from file" className="hidden" onChange={handleFile} />
       </div>
       )}
     </Modal>

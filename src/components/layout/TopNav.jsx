@@ -68,15 +68,18 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
       toast("Couldn't read that file.", 'error');
       return;
     }
-    if (!wrapper || typeof wrapper.version !== 'number') {
-      toast("That file isn't a valid planner backup.", 'error');
-      return;
-    }
     // Run older backup files through the same migration path as localStorage
-    // loads, so pre-v2 exports stay restorable.
-    const migrated = migrate(wrapper);
+    // loads, so pre-v2 exports stay restorable. migrate() returns null rather
+    // than throwing on a malformed wrapper, but this stays wrapped: a bad
+    // import must always surface as a toast, never an unhandled error.
+    let migrated;
+    try {
+      migrated = migrate(wrapper);
+    } catch {
+      migrated = null;
+    }
     if (!migrated) {
-      toast('That backup is from an incompatible version.', 'error');
+      toast("That file isn't a valid planner backup.", 'error');
       return;
     }
     if (!validateState(migrated)) {
@@ -247,7 +250,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
           )}
         </div>
 
-        <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={handleFileSelect} />
+        <input ref={fileRef} type="file" accept=".json" aria-label="Import workspace backup file" className="hidden" onChange={handleFileSelect} />
 
         <Avatar name="Me" color="#6366f1" size="sm" className="hidden sm:block ml-1 cursor-pointer hover:opacity-90 transition-opacity" />
       </div>

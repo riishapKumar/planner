@@ -154,7 +154,9 @@ function AppInner() {
   // listener and palette commands) run from user events, so the ref is current.
   useEffect(() => { stateRef.current = state; });
 
-  const buildHash = () => {
+  // Memoized on exactly the values it reads, so the state → hash effect below
+  // can depend on it honestly instead of omitting it.
+  const buildHash = useCallback(() => {
     if (currentView === 'mytasks') return '#/my-tasks';
     if (currentView === 'archived') return '#/archived';
     if (currentPlanId) {
@@ -162,7 +164,7 @@ function AppInner() {
       return `#/plan/${currentPlanId}/${v}${selectedTaskId ? `/task/${selectedTaskId}` : ''}`;
     }
     return '#/';
-  };
+  }, [currentView, currentPlanId, selectedTaskId]);
 
   // Hash → app state (on load + browser back/forward).
   useEffect(() => {
@@ -202,7 +204,7 @@ function AppInner() {
     }
     const target = buildHash();
     if (window.location.hash !== target) window.location.hash = target;
-  }, [currentView, currentPlanId, selectedTaskId]);
+  }, [buildHash]);
 
   // Command palette entries.
   const paletteEntries = useMemo(() => {

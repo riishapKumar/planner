@@ -206,11 +206,16 @@ export function GanttView({ onTaskClick }) {
 
   const toggleCollapse = (id) => setCollapsed(c => ({ ...c, [id]: !c[id] }));
 
-  // Scroll to today on mount
+  // Scroll to today on mount and whenever the zoom changes.
+  // `todayLeft` is deliberately NOT a dependency: it moves whenever filtering
+  // shifts the timeline's start, and recentering then would yank the scroll
+  // position out from under someone mid-scroll. Jumping to today is a response
+  // to changing the view, not to the data changing underneath it.
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollLeft = Math.max(0, todayLeft - 200);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom]);
 
   const LEFT_COL = 240;
