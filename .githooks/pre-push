@@ -1,0 +1,41 @@
+#!/bin/sh
+# Runs lint + tests before every push.
+#
+# This is a stand-in for server-side branch protection, which GitHub gates
+# behind Pro for private repos. It is NOT equivalent: it only protects pushes
+# from this machine and can be skipped with `git push --no-verify`. CI remains
+# the real gate.
+#
+# Enabled via `git config core.hooksPath .githooks` (already set; the directory
+# is tracked so a fresh clone only needs that one command).
+
+# Node isn't on PATH in every shell on this machine — add the standard install
+# location if npm can't be found, rather than failing with a confusing error.
+if ! command -v npm >/dev/null 2>&1; then
+  for dir in "/c/Program Files/nodejs" "$LOCALAPPDATA/Programs/nodejs"; do
+    [ -x "$dir/npm" ] || [ -x "$dir/npm.cmd" ] && PATH="$dir:$PATH"
+  done
+  export PATH
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "pre-push: npm not found; skipping checks (CI will still run them)." >&2
+  exit 0
+fi
+
+echo "pre-push: running lint…"
+if ! npm run --silent lint; then
+  echo >&2
+  echo "✗ Lint failed — push aborted. Fix, or bypass with: git push --no-verify" >&2
+  exit 1
+fi
+
+echo "pre-push: running tests…"
+if ! npm run --silent test:run; then
+  echo >&2
+  echo "✗ Tests failed — push aborted. Fix, or bypass with: git push --no-verify" >&2
+  exit 1
+fi
+
+echo "pre-push: lint and tests passed."
+exit 0
