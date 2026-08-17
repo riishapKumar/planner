@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, X, Calendar } from 'lucide-react';
 import {
   format, parseISO, addMonths, subMonths, addDays, addWeeks,
   isSameDay, isToday, startOfWeek, endOfWeek,
-  setMonth, setYear, getMonth, getYear,
+  setMonth, setYear, setDate, getMonth, getYear, getDate, getDaysInMonth,
 } from 'date-fns';
 import { getCalendarDays } from '../../utils/dates';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
@@ -34,8 +34,11 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
   // The one day inside the grid's tab sequence (roving tabindex).
   const [focusedDay, setFocusedDay] = useState(() => (value ? parseISO(value) : new Date()));
   const triggerRef = useRef(null);
-  const gridRef = useRef(null);
-  const shouldFocusDay = useRef(false);
+  const popupRef = useRef(null);
+  // Which control the next render should focus: 'day' | 'month' | 'year'.
+  // One ref for all three modes — a day-only flag left month and year mode
+  // with no focus at all.
+  const focusTarget = useRef(null);
   const dialogId = useId();
 
   const close = ({ restoreFocus = false } = {}) => {
@@ -63,19 +66,33 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
     setFocusedDay(start);
     setViewDate(start);
     setMode('days');
-    shouldFocusDay.current = true;
+    focusTarget.current = 'day';
     setOpen(true);
   };
 
-  // Move DOM focus to whichever day currently owns the tab stop.
+  // Move DOM focus to whatever the last interaction asked for. Runs after the
+  // new mode has rendered, so the target element exists.
+  const FOCUS_SELECTORS = { day: '[data-focusday="true"]', month: '[data-focusmonth="true"]', year: '[data-focusyear="true"]' };
   useEffect(() => {
-    if (!open || mode !== 'days' || !shouldFocusDay.current) return;
-    gridRef.current?.querySelector('[data-focusday="true"]')?.focus();
-    shouldFocusDay.current = false;
+    if (!open || !focusTarget.current) return;
+    const el = popupRef.current?.querySelector(FOCUS_SELECTORS[focusTarget.current]);
+    if (el) { el.focus(); focusTarget.current = null; }
   });
 
+  // Keep the roving tab stop inside the rendered month. Toolbar navigation
+  // used to move only the view, so after one step focusedDay was no longer
+  // rendered and the grid had NO tab stop — unreachable by keyboard.
+  const clampToMonth = (day, view) => setDate(view, Math.min(getDate(day), getDaysInMonth(view)));
+
+  const goToView = (next) => {
+    setViewDate(next);
+    setFocusedDay(d => clampToMonth(d, next));
+    // Focus stays on the toolbar button the user just pressed — only the tab
+    // stop moves.
+  };
+
   const moveFocus = (next) => {
-    shouldFocusDay.current = true;
+    focusTarget.current = 'day';
     setFocusedDay(next);
     // Follow the focus across a month boundary so the day stays visible.
     if (getMonth(next) !== getMonth(viewDate) || getYear(next) !== getYear(viewDate)) setViewDate(next);
@@ -99,8 +116,22 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
     if (key === 'Enter' || key === ' ') { e.preventDefault(); pick(focusedDay); }
   };
 
-  const pickMonth = (m) => { setViewDate(d => setMonth(d, m)); setMode('days'); shouldFocusDay.current = true; };
-  const pickYear = (y) => { setViewDate(d => setYear(d, y)); setYearPage(Math.floor(y / 12) * 12); setMode('months'); };
+  const pickMonth = (m) => {
+    const next = setMonth(viewDate, m);
+    setViewDate(next);
+    // The tab stop has to land on a day that exists in the chosen month.
+    setFocusedDay(d => clampToMonth(d, next));
+    focusTarget.current = 'day';
+    setMode('days');
+  };
+  const pickYear = (y) => {
+    const next = setYear(viewDate, y);
+    setViewDate(next);
+    setFocusedDay(d => clampToMonth(d, next));
+    setYearPage(Math.floor(y / 12) * 12);
+    focusTarget.current = 'month';
+    setMode('months');
+  };
 
   const triggerLabel = selected
     ? `${placeholder}: ${format(selected, 'd MMMM yyyy')}`
@@ -151,24 +182,25 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
           role="dialog"
           aria-modal="false"
           aria-label={`Choose ${placeholder.toLowerCase()}`}
+          ref={popupRef}
           className="absolute top-full left-0 mt-1.5 z-50 bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 p-3 w-60 animate-fade-in"
         >
 
           {/* ── DAYS VIEW ──────────────────────────── */}
           {mode === 'days' && <>
             <div className="flex items-center justify-between mb-2">
-              <button type="button" onClick={() => setViewDate(d => subMonths(d, 1))}
+              <button type="button" onClick={() => goToView(subMonths(viewDate, 1))}
                 aria-label={`Previous month, ${format(subMonths(viewDate, 1), 'MMMM yyyy')}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronLeft size={13} />
               </button>
               {/* Clicking header drills into month/year picker */}
-              <button type="button" onClick={() => setMode('months')}
+              <button type="button" onClick={() => { focusTarget.current = 'month'; setMode('months'); }}
                 aria-label={`${format(viewDate, 'MMMM yyyy')}. Choose a different month`}
                 className="text-xs font-semibold text-gray-800 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors px-2 py-0.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700">
                 {format(viewDate, 'MMMM yyyy')}
               </button>
-              <button type="button" onClick={() => setViewDate(d => addMonths(d, 1))}
+              <button type="button" onClick={() => goToView(addMonths(viewDate, 1))}
                 aria-label={`Next month, ${format(addMonths(viewDate, 1), 'MMMM yyyy')}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronRight size={13} />
@@ -180,7 +212,6 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
                 still being a valid focus target — the roving tab stop lives on
                 whichever day is current. */}
             <div
-              ref={gridRef}
               role="grid"
               tabIndex={-1}
               aria-label={format(viewDate, 'MMMM yyyy')}
@@ -246,17 +277,17 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
           {/* ── MONTHS VIEW ────────────────────────── */}
           {mode === 'months' && <>
             <div className="flex items-center justify-between mb-3">
-              <button type="button" onClick={() => setViewDate(d => setYear(d, curYear - 1))}
+              <button type="button" onClick={() => { focusTarget.current = 'month'; goToView(setYear(viewDate, curYear - 1)); }}
                 aria-label={`Previous year, ${curYear - 1}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronLeft size={13} />
               </button>
-              <button type="button" onClick={() => { setYearPage(Math.floor(curYear / 12) * 12); setMode('years'); }}
+              <button type="button" onClick={() => { setYearPage(Math.floor(curYear / 12) * 12); focusTarget.current = 'year'; setMode('years'); }}
                 aria-label={`${curYear}. Choose a different year`}
                 className="text-xs font-semibold text-gray-800 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors px-2 py-0.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700">
                 {curYear}
               </button>
-              <button type="button" onClick={() => setViewDate(d => setYear(d, curYear + 1))}
+              <button type="button" onClick={() => { focusTarget.current = 'month'; goToView(setYear(viewDate, curYear + 1)); }}
                 aria-label={`Next year, ${curYear + 1}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronRight size={13} />
@@ -267,6 +298,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
                 <button key={m} type="button" onClick={() => pickMonth(i)}
                   aria-label={`${MONTHS_FULL[i]} ${curYear}`}
                   aria-current={i === curMonth ? 'true' : undefined}
+                  data-focusmonth={i === curMonth ? 'true' : undefined}
                   className={`py-2 text-xs font-medium rounded-xl transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
                     ${i === curMonth ? 'bg-blue-600 text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
                 >
@@ -279,13 +311,13 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
           {/* ── YEARS VIEW ─────────────────────────── */}
           {mode === 'years' && <>
             <div className="flex items-center justify-between mb-3">
-              <button type="button" onClick={() => setYearPage(p => p - 12)}
+              <button type="button" onClick={() => { focusTarget.current = 'year'; setYearPage(p => p - 12); }}
                 aria-label={`Previous years, ${yearPage - 12} to ${yearPage - 1}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronLeft size={13} />
               </button>
               <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">{yearPage} – {yearPage + 11}</span>
-              <button type="button" onClick={() => setYearPage(p => p + 12)}
+              <button type="button" onClick={() => { focusTarget.current = 'year'; setYearPage(p => p + 12); }}
                 aria-label={`Next years, ${yearPage + 12} to ${yearPage + 23}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronRight size={13} />
@@ -296,6 +328,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
                 <button key={y} type="button" onClick={() => pickYear(y)}
                   aria-label={String(y)}
                   aria-current={y === curYear ? 'true' : undefined}
+                  data-focusyear={y === curYear ? 'true' : undefined}
                   className={`py-2 text-xs font-medium rounded-xl transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
                     ${y === curYear ? 'bg-blue-600 text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
                 >

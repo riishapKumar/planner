@@ -27,6 +27,8 @@ export function MemberPicker({
   const inputRef = useRef(null);
   const triggerRef = useRef(null);
   const listboxId = useId();
+  const dialogId = `${listboxId}-dialog`;
+  const listRef = useRef(null);
   const optionId = (id) => `${listboxId}-opt-${id}`;
   const popoverRef = useOutsideClick(() => setOpen(false), open);
 
@@ -52,6 +54,17 @@ export function MemberPicker({
   }, [all, query]);
 
   useEffect(() => { setActiveIndex(0); }, [query]);
+
+  // aria-activedescendant moves the ACTIVE row without moving DOM focus, so the
+  // browser never scrolls it into view by itself. Without this, arrowing down a
+  // long member list walks off the bottom of the visible area.
+  useEffect(() => {
+    if (!open) return;
+    const active = listRef.current?.querySelector('[data-active="true"]');
+    // Optional-call: jsdom and some embedded webviews lack scrollIntoView, and a
+    // missing scroll must never take the picker down with it.
+    active?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeIndex, query]);
 
   const selected = selectedIds.map(id => members[id]).filter(Boolean);
 
@@ -106,13 +119,19 @@ export function MemberPicker({
           aria-label={label}
           aria-haspopup="dialog"
           aria-expanded={open}
+          aria-controls={open ? dialogId : undefined}
           className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border border-dashed border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600 transition-colors"
         >
           <Plus size={12} /> {label}
         </button>
 
         {open && (
-          <div className="absolute z-30 mt-1 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg overflow-hidden">
+          <div
+            id={dialogId}
+            role="dialog"
+            aria-label={label}
+            className="absolute z-30 mt-1 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg overflow-hidden"
+          >
             <div className="flex items-center gap-2 px-2.5 py-2 border-b border-gray-100 dark:border-gray-700">
               <Search size={13} className="text-gray-400 flex-shrink-0" />
               {/* Combobox: the input keeps DOM focus and points at the active
@@ -138,7 +157,7 @@ export function MemberPicker({
             {matches.length === 0 && (
               <p role="status" className="px-3 py-2 text-xs text-gray-400">No people match “{query}”.</p>
             )}
-            <div id={listboxId} role="listbox" aria-label="People" aria-multiselectable="true" className="max-h-56 overflow-y-auto py-1">
+            <div ref={listRef} id={listboxId} role="listbox" aria-label="People" aria-multiselectable="true" className="max-h-56 overflow-y-auto py-1">
               {matches.map((m, i) => {
                 const isSelected = selectedIds.includes(m.id);
                 return (
@@ -150,6 +169,7 @@ export function MemberPicker({
                     id={optionId(m.id)}
                     role="option"
                     aria-selected={isSelected}
+                    data-active={i === activeIndex ? 'true' : undefined}
                     onClick={() => toggle(m.id)}
                     onMouseEnter={() => setActiveIndex(i)}
                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left cursor-pointer transition-colors ${i === activeIndex ? 'bg-gray-50 dark:bg-gray-700 ring-2 ring-inset ring-blue-500/40' : ''}`}

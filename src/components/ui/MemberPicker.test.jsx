@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemberPicker } from './MemberPicker';
 
@@ -252,6 +252,104 @@ describe('MemberPicker', () => {
       await openPopover(user);
       await user.type(screen.getByLabelText(/search people/i), 'zzz');
       expect(screen.getByRole('status')).toBeInTheDocument();
+    });
+  });
+
+
+  describe('popup relationship and long lists', () => {
+    const lots = Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => {
+        const id = 'm' + String(i).padStart(2, '0');
+        return [id, { id, name: 'Person ' + String(i).padStart(2, '0'), email: id + '@co.com', color: '#1' }];
+      })
+    );
+
+    it('the trigger controls a real, named dialog', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={lots} selectedIds={[]} onChange={() => {}} />);
+      const trigger = screen.getByRole('button', { name: /assign/i });
+
+      // Closed: it claims a popup but controls nothing yet.
+      expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+      expect(trigger).not.toHaveAttribute('aria-controls');
+
+      await user.click(trigger);
+      const dialog = screen.getByRole('dialog', { name: /assign/i });
+      expect(trigger.getAttribute('aria-controls')).toBe(dialog.id);
+      expect(dialog.id).toBeTruthy();
+    });
+
+    it('the dialog contains the combobox and the listbox it controls', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={lots} selectedIds={[]} onChange={() => {}} />);
+      await user.click(screen.getByRole('button', { name: /assign/i }));
+
+      const dialog = screen.getByRole('dialog');
+      const combobox = within(dialog).getByRole('combobox');
+      const listbox = within(dialog).getByRole('listbox');
+      expect(combobox.getAttribute('aria-controls')).toBe(listbox.id);
+    });
+
+    it('scrolls the active option into view as the keyboard moves it', async () => {
+      const user = userEvent.setup();
+      // jsdom has no layout, so scrollIntoView is stubbed and observed rather
+      // than measured — the assertion is that the component asks for it, with
+      // the right options, for the option that just became active.
+      const calls = [];
+      const proto = window.HTMLElement.prototype;
+      const original = proto.scrollIntoView;
+      proto.scrollIntoView = function (opts) { calls.push({ el: this, opts }); };
+      try {
+        render(<MemberPicker members={lots} selectedIds={[]} onChange={() => {}} />);
+        await user.click(screen.getByRole('button', { name: /assign/i }));
+        calls.length = 0;
+
+        await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+        expect(calls.length).toBeGreaterThan(0);
+
+        const last = calls[calls.length - 1];
+        expect(last.opts).toEqual({ block: 'nearest' });
+        // It scrolled the row the input is actually pointing at.
+        const activeId = screen.getByRole('combobox').getAttribute('aria-activedescendant');
+        expect(last.el.id).toBe(activeId);
+      } finally {
+        proto.scrollIntoView = original;
+      }
+    });
+
+    it('End jumps to the last option and scrolls it into view', async () => {
+      const user = userEvent.setup();
+      const calls = [];
+      const proto = window.HTMLElement.prototype;
+      const original = proto.scrollIntoView;
+      proto.scrollIntoView = function (opts) { calls.push({ el: this, opts }); };
+      try {
+        render(<MemberPicker members={lots} selectedIds={[]} onChange={() => {}} />);
+        await user.click(screen.getByRole('button', { name: /assign/i }));
+        calls.length = 0;
+
+        await user.keyboard('{End}');
+        const activeId = screen.getByRole('combobox').getAttribute('aria-activedescendant');
+        expect(document.getElementById(activeId)).toHaveTextContent('Person 39');
+        expect(calls[calls.length - 1].el.id).toBe(activeId);
+      } finally {
+        proto.scrollIntoView = original;
+      }
+    });
+
+    it('survives an environment without scrollIntoView', async () => {
+      const user = userEvent.setup();
+      const proto = window.HTMLElement.prototype;
+      const original = proto.scrollIntoView;
+      delete proto.scrollIntoView;
+      try {
+        render(<MemberPicker members={lots} selectedIds={[]} onChange={() => {}} />);
+        await user.click(screen.getByRole('button', { name: /assign/i }));
+        await user.keyboard('{ArrowDown}');
+        expect(screen.getByRole('listbox')).toBeInTheDocument();
+      } finally {
+        proto.scrollIntoView = original;
+      }
     });
   });
 

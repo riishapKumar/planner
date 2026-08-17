@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import App from '../App';
+import { ToastContainer } from '../components/ui/Toast';
 
 // Automated accessibility checks over the real app. jsx-a11y catches static
 // markup mistakes; axe catches the composed result — missing names on rendered
@@ -166,15 +167,32 @@ describe('accessibility (axe) — open states', () => {
     noViolations(await axe(container, RULES));
   });
 
+  // The previous version of this test only produced INLINE join-link validation
+  // — it never raised a toast at all, so the assertive region went unchecked.
+  // ToastContainer is rendered directly with a real error toast instead.
   it('toast error state', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<App />);
-    // An invalid paste raises a real error toast into the assertive region.
-    await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
-    await user.click(await screen.findByRole('button', { name: /schedule a meeting/i }));
-    const input = await screen.findByLabelText('Meeting join link');
-    await user.type(input, 'javascript:alert(1)');
-    await screen.findByText(/valid http\(s\) link/i);
+    const { container } = render(
+      <ToastContainer
+        toasts={[{ id: 'e1', message: 'Import failed — that file is not a valid backup.', type: 'error' }]}
+        onRemove={() => {}}
+      />
+    );
+    expect(container.querySelector('[data-live="assertive"]')).toHaveTextContent(/import failed/i);
+    noViolations(await axe(container, RULES));
+  });
+
+  it('toast success and error together', async () => {
+    const { container } = render(
+      <ToastContainer
+        toasts={[
+          { id: 's1', message: 'Task created', type: 'success' },
+          { id: 'e1', message: 'Storage is full', type: 'error' },
+        ]}
+        onRemove={() => {}}
+      />
+    );
+    expect(container.querySelector('[data-live="polite"]')).toHaveTextContent('Task created');
+    expect(container.querySelector('[data-live="assertive"]')).toHaveTextContent('Storage is full');
     noViolations(await axe(container, RULES));
   });
 
