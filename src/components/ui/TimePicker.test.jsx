@@ -76,19 +76,31 @@ describe('TimePicker', () => {
     expect(screen.getAllByRole('option')).toHaveLength(97);
   });
 
-  it('closes on Escape without bubbling to the surrounding drawer', async () => {
+  // Escape goes through the shared useEscapeClose stack (document-level,
+  // topmost-only) rather than a wrapper keydown handler, so it closes this
+  // popover and leaves any drawer behind it open.
+  it('closes on Escape from the shared stack', async () => {
     const user = userEvent.setup();
-    const onParentEscape = vi.fn();
-    render(
-      <div onKeyDown={e => { if (e.key === 'Escape') onParentEscape(); }}>
-        <TimePicker value="09:00" onChange={() => {}} ariaLabel="Meeting time" />
-      </div>
-    );
+    render(<TimePicker value="09:00" onChange={() => {}} ariaLabel="Meeting time" />);
     await user.click(screen.getByRole('button', { name: 'Meeting time' }));
-    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: 'Escape', bubbles: true });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('does not close an overlay underneath it on the same Escape', async () => {
+    const user = userEvent.setup();
+    const drawerClose = vi.fn();
+    const { useEscapeClose } = await import('../../hooks/useEscapeClose');
+    const Drawer = () => { useEscapeClose(true, drawerClose); return null; };
+
+    render(<><Drawer /><TimePicker value="09:00" onChange={() => {}} ariaLabel="Meeting time" /></>);
+    await user.click(screen.getByRole('button', { name: 'Meeting time' }));
+    fireEvent.keyDown(document.body, { key: 'Escape', bubbles: true });
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    expect(onParentEscape).not.toHaveBeenCalled();
+    expect(drawerClose).not.toHaveBeenCalled();
   });
 
   it('closes on an outside click', async () => {

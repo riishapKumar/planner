@@ -35,14 +35,10 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
   const { done: checkDone, total: checkTotal } = checklistProgress(task);
   const taskLabels = (task.labelIds || []).map(id => labelMap[id]).filter(Boolean);
 
-  const handleCheck = (e) => {
-    e.stopPropagation();
-    // handled via onClick + state in parent
-  };
-
   const handleActivate = () => { if (selectionActive) onToggleSelect?.(task.id); else onClick(task); };
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- dnd-kit's {...attributes} supplies role="button" and tabIndex; the rule can't see through the spread
     <div
       ref={setNodeRef}
       style={style}

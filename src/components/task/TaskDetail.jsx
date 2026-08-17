@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, User, Edit3, PenLine, Archive, Copy } from 'lucide-react';
+import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Edit3, PenLine, Archive, Copy } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { LABEL_COLORS } from '../../utils/colors';
 import { formatDateFull } from '../../utils/dates';
 import { generateId, checklistProgress } from '../../utils/helpers';
-import { Avatar } from '../ui/Avatar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DatePicker } from '../ui/DatePicker';
 import { CustomSelect } from '../ui/CustomSelect';
@@ -53,9 +52,16 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
           className="flex-1 text-sm px-1 py-0.5 rounded border border-blue-400 focus:outline-none bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
         />
       ) : (
-        <span onClick={() => setEditing(true)} className={`flex-1 text-sm cursor-text ${item.completed ? 'line-through text-gray-400 dark:text-gray-500' : 'text-gray-700 dark:text-gray-300'}`}>
+        // A button, not a span: clicking the text starts editing, and that has
+        // to work from the keyboard too.
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={`Edit checklist item "${item.text}"`}
+          className={`flex-1 text-sm text-left cursor-text rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${item.completed ? 'line-through text-gray-400 dark:text-gray-500' : 'text-gray-700 dark:text-gray-300'}`}
+        >
           {item.text}
-        </span>
+        </button>
       )}
       <button onClick={onDelete} aria-label={`Delete checklist item "${item.text}"`} className="opacity-0 group-hover/item:opacity-100 text-gray-300 hover:text-red-500 transition-all">
         <X size={13} />
@@ -282,7 +288,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
   return (
     <>
       {/* Backdrop */}
-      <div className="fixed inset-0 z-40 bg-black/20 dark:bg-black/40" onClick={handleClose} />
+      <div aria-hidden="true" className="fixed inset-0 z-40 bg-black/20 dark:bg-black/40" onClick={handleClose} />
 
       {/* Panel */}
       <div ref={trapRef} role="dialog" aria-modal="true" aria-label={`Task: ${task.title}`} tabIndex={-1}
@@ -356,7 +362,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
             <div className="grid grid-cols-2 gap-4">
               {/* Bucket */}
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Bucket</label>
+                <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Bucket</p>
                 <CustomSelect
                   value={task.bucketId}
                   onChange={v => update({ bucketId: v })}
@@ -366,7 +372,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
 
               {/* Priority */}
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Priority</label>
+                <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Priority</p>
                 <CustomSelect
                   value={task.priority}
                   onChange={v => update({ priority: v })}
@@ -376,7 +382,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
 
               {/* Start Date */}
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Start Date</label>
+                <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Start Date</p>
                 <DatePicker
                   value={task.startDate}
                   onChange={v => update({ startDate: v })}
@@ -386,7 +392,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
 
               {/* Due Date */}
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Due Date</label>
+                <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Due Date</p>
                 <DatePicker
                   value={task.dueDate}
                   onChange={v => update({ dueDate: v })}
@@ -397,7 +403,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
 
             {/* Recurrence */}
             <div>
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Repeat</label>
+              <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Repeat</p>
               <CustomSelect
                 value={task.recurrence || 'none'}
                 onChange={v => update({ recurrence: v === 'none' ? null : v })}
@@ -455,7 +461,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
 
             {/* Assignees */}
             <div>
-              <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Assignees</label>
+              <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Assignees</p>
               <MemberPicker
                 members={members}
                 selectedIds={task.assigneeIds || []}
@@ -467,7 +473,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
             {/* Labels */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Labels</label>
+                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Labels</p>
                 <button onClick={() => setAddingLabel(a => !a)} className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1">
                   <Plus size={11} /> New label
                 </button>
@@ -530,9 +536,9 @@ export function TaskDetail({ taskId, onClose, toast }) {
             {/* Checklist */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                   Checklist {checkTotal > 0 && <span className="font-normal normal-case ml-1 text-gray-400">({checkDone}/{checkTotal})</span>}
-                </label>
+                </p>
               </div>
               {checkTotal > 0 && (
                 <div className="mb-3 h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">

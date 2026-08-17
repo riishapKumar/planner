@@ -58,19 +58,19 @@ function CreatePlanModal({ open, onClose, onAdd, onImport, plan, onSave }) {
     <Modal open={open} onClose={onClose} title={isEdit ? 'Edit Plan' : 'Create New Plan'} size="sm">
       <form onSubmit={handleSubmit} className="p-6 space-y-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Plan name</label>
-          <input value={name} onChange={e => setName(e.target.value)} autoFocus
+          <label htmlFor="plan-name" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Plan name</label>
+          <input id="plan-name" value={name} onChange={e => setName(e.target.value)} autoFocus
             className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             placeholder="e.g. Q2 Roadmap" />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
-          <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2}
+          <label htmlFor="plan-desc" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
+          <textarea id="plan-desc" value={desc} onChange={e => setDesc(e.target.value)} rows={2}
             className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
             placeholder="Optional description" />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Color</label>
+          <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Color</p>
           <div className="flex gap-2 flex-wrap">
             {PLAN_COLORS.map(c => (
               <button key={c.value} type="button" onClick={() => setColor(c.value)}
@@ -160,7 +160,7 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
   return (
     <>
       {/* Mobile backdrop */}
-      {mobileOpen && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={closeMobile} />}
+      {mobileOpen && <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={closeMobile} />}
 
       {/* Desktop collapsed rail — rendered only when collapsed, and only on lg */}
       {sidebarCollapsed && (

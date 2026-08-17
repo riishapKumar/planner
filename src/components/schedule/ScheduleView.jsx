@@ -9,7 +9,7 @@ import { ViewSwitcher } from '../ui/ViewSwitcher';
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function ScheduleView({ onTaskClick }) {
-  const { state, dispatch, getTasksForPlan, getPriorities, applyFilters } = usePlanner();
+  const { state, getTasksForPlan, getPriorities, applyFilters } = usePlanner();
   const { currentPlanId } = state;
   const [date, setDate] = useState(new Date());
 

@@ -8,7 +8,9 @@ const stack = [];
 
 export function useEscapeClose(active, onClose) {
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  // Synced in an effect, not during render — see useOutsideClick. Escape is a
+  // user event, so the ref is always current by the time it's read.
+  useEffect(() => { onCloseRef.current = onClose; });
 
   useEffect(() => {
     if (!active) return;

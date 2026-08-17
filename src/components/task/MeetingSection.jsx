@@ -39,7 +39,7 @@ export function MeetingSection({ task, members, update }) {
   if (!meeting) {
     return (
       <div>
-        <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Meeting</label>
+        <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Meeting</p>
         <button
           onClick={addMeeting}
           className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 border border-dashed border-gray-300 dark:border-gray-600 rounded-lg transition-colors w-full justify-center"
@@ -66,7 +66,7 @@ export function MeetingSection({ task, members, update }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-1.5">
-        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Meeting</label>
+        <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Meeting</p>
         <button
           onClick={() => update({ meeting: null })}
           aria-label="Remove meeting"
@@ -128,7 +128,7 @@ export function MeetingSection({ task, members, update }) {
             )}
             {missing.length > 0 && (
               <p className="text-[11px] text-amber-600 dark:text-amber-500 mt-1.5">
-                No email on file for {missing.join(', ')} — they won't be invited. Add one in Members.
+                No email on file for {missing.join(', ')} — they won&apos;t be invited. Add one in Members.
               </p>
             )}
           </div>
@@ -176,13 +176,13 @@ export function MeetingSection({ task, members, update }) {
               className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             {meeting.joinUrl && !joinable && (
-              <p className="text-[11px] text-red-500 mt-1">That doesn't look like a valid http(s) link.</p>
+              <p className="text-[11px] text-red-500 mt-1">That doesn&apos;t look like a valid http(s) link.</p>
             )}
           </div>
         )}
 
         <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          Opens {provider.label} pre-filled — add the Teams link and send from there, or download the invite for any other calendar. Meetings don't carry over to the next recurrence.
+          Opens {provider.label} pre-filled — add the Teams link and send from there, or download the invite for any other calendar. Meetings don&apos;t carry over to the next recurrence.
         </p>
       </div>
     </div>

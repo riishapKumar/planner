@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { ChevronDown, ChevronRight, Calendar } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
-import { parseISO, format, differenceInDays, addDays, eachDayOfInterval, startOfDay, startOfMonth, endOfMonth, isSameDay, startOfWeek, endOfWeek, addWeeks, startOfQuarter, endOfQuarter } from 'date-fns';
+import { parseISO, format, differenceInDays, addDays, eachDayOfInterval, startOfDay, isSameDay } from 'date-fns';
 import { AvatarStack } from '../ui/AvatarStack';
 import { EmptyState } from '../ui/EmptyState';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
@@ -178,7 +178,7 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
 }
 
 export function GanttView({ onTaskClick }) {
-  const { state, dispatch, getBucketsForPlan, getTasksForBucket, applyFilters } = usePlanner();
+  const { state, getBucketsForPlan, getTasksForBucket, applyFilters } = usePlanner();
   const { currentPlanId } = state;
   const [zoom, setZoom] = useState('month');
   const [collapsed, setCollapsed] = useState({});
@@ -197,7 +197,7 @@ export function GanttView({ onTaskClick }) {
   const allTasks = useMemo(() => Object.values(tasksByBucket).flat(), [tasksByBucket]);
   const hasDated = allTasks.some(t => t.startDate || t.dueDate);
 
-  const { minDate, maxDate, days } = useMemo(() => {
+  const { minDate, days } = useMemo(() => {
     const range = getTimelineRange(allTasks, zoom);
     return { ...range, days: eachDayOfInterval({ start: range.minDate, end: range.maxDate }) };
   }, [allTasks, zoom]);

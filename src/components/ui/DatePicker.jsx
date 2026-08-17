@@ -6,6 +6,7 @@ import {
 } from 'date-fns';
 import { getCalendarDays } from '../../utils/dates';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DOW   = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -16,6 +17,8 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
   const [mode, setMode]          = useState('days');       // 'days' | 'months' | 'years'
   const [yearPage, setYearPage]  = useState(() => Math.floor((value ? getYear(parseISO(value)) : getYear(new Date())) / 12) * 12);
   const ref = useOutsideClick(() => { setOpen(false); setMode('days'); }, open);
+  // Shared Escape stack: closes this popover only, leaving the drawer open.
+  useEscapeClose(open, () => { setOpen(false); setMode('days'); });
 
   useEffect(() => { if (value) setViewDate(parseISO(value)); }, [value]);
 
@@ -36,29 +39,40 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
     <div
       className="relative"
       ref={ref}
-      onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); setMode('days'); } }}
     >
-      {/* Trigger */}
-      <button
-        type="button"
-        onClick={() => setOpen(o => !o)}
-        className={`w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 transition-all text-left
+      {/* Trigger. Clear is a sibling button, not a child: a <span role="button">
+          nested inside the trigger was invalid HTML and unreachable by keyboard,
+          so the date could be set but never cleared without a mouse. */}
+      <div
+        className={`w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 transition-all
           ${open
             ? 'border-blue-400 ring-2 ring-blue-500/20 dark:border-blue-500'
             : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
           }`}
       >
-        <Calendar size={13} className="text-gray-400 flex-shrink-0" />
-        <span className={`flex-1 ${selected ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>
-          {selected ? format(selected, 'MMM d, yyyy') : placeholder}
-        </span>
-        {selected && (
-          <span role="button" onClick={(e) => { e.stopPropagation(); onChange(null); }}
-            className="text-gray-300 hover:text-gray-500 dark:hover:text-gray-400 cursor-pointer">
-            <X size={12} />
+        <button
+          type="button"
+          onClick={() => setOpen(o => !o)}
+          aria-expanded={open}
+          aria-label={selected ? `${placeholder}: ${format(selected, 'MMM d, yyyy')}` : placeholder}
+          className="flex items-center gap-2 flex-1 min-w-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+        >
+          <Calendar size={13} className="text-gray-400 flex-shrink-0" />
+          <span className={`flex-1 truncate ${selected ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>
+            {selected ? format(selected, 'MMM d, yyyy') : placeholder}
           </span>
+        </button>
+        {selected && (
+          <button
+            type="button"
+            onClick={() => onChange(null)}
+            aria-label={`Clear ${placeholder.toLowerCase()}`}
+            className="flex-shrink-0 text-gray-300 hover:text-gray-500 dark:hover:text-gray-400 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <X size={12} />
+          </button>
         )}
-      </button>
+      </div>
 
       {open && (
         <div className="absolute top-full left-0 mt-1.5 z-50 bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 p-3 w-60 animate-fade-in">

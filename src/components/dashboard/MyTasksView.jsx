@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { CheckCircle2, Circle, Clock, AlertCircle, Calendar, CalendarClock, CheckSquare } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { formatDate, isOverdue, isToday, parseISO } from '../../utils/dates';
-import { Avatar } from '../ui/Avatar';
 import { EmptyState } from '../ui/EmptyState';
 import { PriorityBadge } from '../ui/PriorityBadge';
 import { bucketByDue } from '../../utils/dueGroups';

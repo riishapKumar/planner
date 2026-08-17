@@ -13,7 +13,6 @@ import { buildPlanBundle, downloadPlanBundle, validatePlanBundle, transformPlanB
 import { BucketColumn } from './BucketColumn';
 import { TaskCardOverlay } from './TaskCard';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
-import { Avatar } from '../ui/Avatar';
 import { MemberPicker } from '../ui/MemberPicker';
 import { EmptyState } from '../ui/EmptyState';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -149,7 +148,7 @@ function FilterPanel({ onClose }) {
 
 export function BoardView({ onTaskClick, toast }) {
   const { state, dispatch, getBucketsForPlan, getTasksForBucket, applyFilters, hasActiveFilters } = usePlanner();
-  const { currentPlanId, currentView, plans } = state;
+  const { currentPlanId, plans } = state;
   const [filterOpen, setFilterOpen] = useState(false);
   const [activeTask, setActiveTask] = useState(null);
   const [sortBy, setSortBy] = useState('manual');
@@ -446,7 +445,7 @@ export function BoardView({ onTaskClick, toast }) {
           </button>
           {boardMenuOpen && (
             <>
-              <div className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
+              <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
               <div className="absolute right-0 top-10 z-20 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 py-1 min-w-48 animate-fade-in">
                 <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Sort by</p>
                 {[['manual', 'Manual order'], ['priority', 'Priority'], ['dueDate', 'Due date'], ['title', 'Title']].map(([v, l]) => (

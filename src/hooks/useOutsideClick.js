@@ -5,7 +5,11 @@ import { useEffect, useRef } from 'react';
 export function useOutsideClick(onOutside, active = true) {
   const ref = useRef(null);
   const onOutsideRef = useRef(onOutside);
-  onOutsideRef.current = onOutside;
+  // Synced in an effect rather than during render (writing a ref while
+  // rendering isn't safe under StrictMode/concurrent). The handler only fires
+  // on user input, which is always after effects have run, so it never sees a
+  // stale callback.
+  useEffect(() => { onOutsideRef.current = onOutside; });
 
   useEffect(() => {
     if (!active) return;

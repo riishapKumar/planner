@@ -592,7 +592,10 @@ export function PlannerProvider({ children }) {
   const [saveFailed, setSaveFailed] = useState(false);
   const saveRef = useRef(null);
   const latestStateRef = useRef(state);
-  latestStateRef.current = state;
+  // Synced after commit rather than during render. The only reader is the
+  // pagehide/unmount flush, which runs long after effects, so it still sees
+  // the newest committed state.
+  useEffect(() => { latestStateRef.current = state; });
 
   useEffect(() => {
     clearTimeout(saveRef.current);

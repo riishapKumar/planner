@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 export function CustomSelect({ value, onChange, options, className = '' }) {
   const [open, setOpen] = useState(false);
   const ref = useOutsideClick(() => setOpen(false), open);
+  // Escape goes through the shared stack so only the topmost overlay closes —
+  // the popover first, then the drawer behind it.
+  useEscapeClose(open, () => setOpen(false));
 
   const selected = options.find(o => o.value === value);
 
@@ -12,7 +16,6 @@ export function CustomSelect({ value, onChange, options, className = '' }) {
     <div
       className={`relative ${className}`}
       ref={ref}
-      onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}
     >
       <button
         type="button"
