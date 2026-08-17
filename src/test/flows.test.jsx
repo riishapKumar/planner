@@ -163,6 +163,58 @@ describe('Destructive accuracy', () => {
   });
 });
 
+describe('Label colour swatches', () => {
+  const openNewLabelForm = async (user) => {
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
+    await user.click(await screen.findByRole('button', { name: /new label/i }));
+  };
+
+  it('names each swatch by colour rather than by hex', async () => {
+    const user = userEvent.setup();
+    await openNewLabelForm(user);
+
+    const group = screen.getByRole('group', { name: /label colour/i });
+    expect(within(group).getByRole('button', { name: 'Red' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Orange' })).toBeInTheDocument();
+    expect(within(group).queryByRole('button', { name: /^#/ })).not.toBeInTheDocument();
+  });
+
+  it('exposes which swatch is selected, and only one', async () => {
+    const user = userEvent.setup();
+    await openNewLabelForm(user);
+
+    const group = screen.getByRole('group', { name: /label colour/i });
+    const pressed = within(group).getAllByRole('button').filter(b => b.getAttribute('aria-pressed') === 'true');
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]).toHaveAccessibleName('Red');   // LABEL_COLORS[0]
+  });
+
+  it('is operable from the keyboard and moves the selection', async () => {
+    const user = userEvent.setup();
+    await openNewLabelForm(user);
+
+    const group = screen.getByRole('group', { name: /label colour/i });
+    const green = within(group).getByRole('button', { name: 'Green' });
+    green.focus();
+    await user.keyboard('{Enter}');
+
+    expect(green).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: 'Red' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('does not signal selection by colour alone', async () => {
+    const user = userEvent.setup();
+    await openNewLabelForm(user);
+
+    // aria-pressed carries the state for assistive tech; a check mark carries it
+    // for anyone who can't tell the swatches apart visually.
+    const group = screen.getByRole('group', { name: /label colour/i });
+    const selected = within(group).getAllByRole('button').find(b => b.getAttribute('aria-pressed') === 'true');
+    expect(selected.querySelector('svg')).toBeTruthy();
+  });
+});
+
 describe('Accessibility', () => {
   it('names every icon-only control in the default board view', () => {
     render(<App />);

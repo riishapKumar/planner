@@ -96,6 +96,7 @@ export function MeetingSection({ task, members, update }) {
             ariaLabel="Meeting time"
           />
           <CustomSelect
+            label="Duration"
             className="sm:w-32"
             value={String(meeting.durationMinutes)}
             onChange={v => setMeeting({ durationMinutes: parseInt(v, 10) })}

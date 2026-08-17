@@ -142,6 +142,119 @@ describe('MemberPicker', () => {
     expect(screen.getByLabelText(/search people/i)).toHaveValue('');
   });
 
+  describe('combobox keyboard behaviour', () => {
+    const many = {
+      a: { id: 'a', name: 'Aaron Blake', email: 'aaron@co.com', color: '#1' },
+      b: { id: 'b', name: 'Bella Cruz', email: 'bella@co.com', color: '#2' },
+      c: { id: 'c', name: 'Caleb Dane', email: 'caleb@co.com', color: '#3' },
+    };
+    const activeName = () => {
+      const input = screen.getByLabelText(/search people/i);
+      return document.getElementById(input.getAttribute('aria-activedescendant'))?.textContent ?? '';
+    };
+
+    it('wires the search field to the results as a combobox', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={many} selectedIds={[]} onChange={() => {}} />);
+      await openPopover(user);
+
+      const input = screen.getByRole('combobox', { name: /search people/i });
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(input.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id);
+    });
+
+    it('ArrowDown/ArrowUp move the active result without moving focus', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={many} selectedIds={[]} onChange={() => {}} />);
+      await openPopover(user);
+      const input = screen.getByLabelText(/search people/i);
+
+      expect(activeName()).toMatch(/Aaron/);
+      await user.keyboard('{ArrowDown}');
+      expect(activeName()).toMatch(/Bella/);
+      await user.keyboard('{ArrowUp}');
+      expect(activeName()).toMatch(/Aaron/);
+      // Focus never leaves the field being typed in.
+      expect(input).toHaveFocus();
+    });
+
+    it('Home and End jump to the ends of the results', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={many} selectedIds={[]} onChange={() => {}} />);
+      await openPopover(user);
+
+      await user.keyboard('{End}');
+      expect(activeName()).toMatch(/Caleb/);
+      await user.keyboard('{Home}');
+      expect(activeName()).toMatch(/Aaron/);
+    });
+
+    it('Enter toggles the active member on and off', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const { rerender } = render(<MemberPicker members={many} selectedIds={[]} onChange={onChange} />);
+      await openPopover(user);
+
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(onChange).toHaveBeenLastCalledWith(['b']);
+
+      // The popover stays open and the active result stays put, so a second
+      // Enter toggles the same person back off.
+      rerender(<MemberPicker members={many} selectedIds={['b']} onChange={onChange} />);
+      await user.keyboard('{Enter}');
+      expect(onChange).toHaveBeenLastCalledWith([]);
+    });
+
+    it('marks selected results with aria-selected', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={many} selectedIds={['b']} onChange={() => {}} />);
+      await openPopover(user);
+
+      const selected = screen.getAllByRole('option').filter(o => o.getAttribute('aria-selected') === 'true');
+      expect(selected).toHaveLength(1);
+      expect(selected[0]).toHaveTextContent('Bella Cruz');
+    });
+
+    it('announces the empty state rather than only drawing it', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={many} selectedIds={[]} onChange={() => {}} />);
+      await openPopover(user);
+      await user.type(screen.getByLabelText(/search people/i), 'zzzz');
+
+      expect(screen.getByRole('status')).toHaveTextContent(/no people match/i);
+      expect(screen.queryAllByRole('option')).toHaveLength(0);
+    });
+
+    it('Escape closes and returns focus to the trigger', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={many} selectedIds={[]} onChange={() => {}} />);
+      const trigger = screen.getByRole('button', { name: /assign/i });
+      await user.click(trigger);
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
+
+    it('keeps selected chips separately operable', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(<MemberPicker members={many} selectedIds={['a']} onChange={onChange} noun="assignees" />);
+      await user.click(screen.getByRole('button', { name: /remove aaron blake from assignees/i }));
+      expect(onChange).toHaveBeenCalledWith([]);
+    });
+
+    // Regression guard from the previous round — searching on a non-string
+    // email used to throw inside the filter.
+    it('a malformed email does not break search', async () => {
+      const user = userEvent.setup();
+      render(<MemberPicker members={{ x: { id: 'x', name: 'Odd Person', email: 42, color: '#1' } }} selectedIds={[]} onChange={() => {}} />);
+      await openPopover(user);
+      await user.type(screen.getByLabelText(/search people/i), 'zzz');
+      expect(screen.getByRole('status')).toBeInTheDocument();
+    });
+  });
+
   it('sorts people alphabetically', async () => {
     const user = userEvent.setup();
     const unsorted = {
@@ -151,7 +264,8 @@ describe('MemberPicker', () => {
     render(<MemberPicker members={unsorted} selectedIds={[]} onChange={() => {}} />);
     await openPopover(user);
 
-    const rows = screen.getAllByRole('button').filter(b => /Aaron|Zoe/.test(b.textContent));
+    // Results are listbox options now, not buttons.
+    const rows = screen.getAllByRole('option').filter(b => /Aaron|Zoe/.test(b.textContent));
     expect(rows[0]).toHaveTextContent('Aaron Blake');
   });
 

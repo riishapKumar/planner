@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Edit3, PenLine, Archive, Copy } from 'lucide-react';
+import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Check, Edit3, PenLine, Archive, Copy } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
-import { LABEL_COLORS } from '../../utils/colors';
+import { LABEL_COLORS, colorName } from '../../utils/colors';
 import { formatDateFull } from '../../utils/dates';
 import { generateId, checklistProgress } from '../../utils/helpers';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -370,6 +370,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
               <div>
                 <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Bucket</p>
                 <CustomSelect
+                  label="Bucket"
                   value={task.bucketId}
                   onChange={v => update({ bucketId: v })}
                   options={buckets.map(b => ({ value: b.id, label: b.name }))}
@@ -380,6 +381,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
               <div>
                 <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Priority</p>
                 <CustomSelect
+                  label="Priority"
                   value={task.priority}
                   onChange={v => update({ priority: v })}
                   options={getPriorities().map(p => ({ value: p.id, label: p.name }))}
@@ -411,6 +413,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
             <div>
               <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">Repeat</p>
               <CustomSelect
+                label="Repeat"
                 value={task.recurrence || 'none'}
                 onChange={v => update({ recurrence: v === 'none' ? null : v })}
                 options={[
@@ -425,6 +428,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] text-gray-500 dark:text-gray-400 w-10 flex-shrink-0">Ends</span>
                     <CustomSelect
+                      label="Repeat ends"
                       className="flex-1"
                       value={task.recurrenceEnd?.type || 'never'}
                       onChange={(v) => {
@@ -528,11 +532,22 @@ export function TaskDetail({ taskId, onClose, toast }) {
                     className="flex-1 text-sm px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                     autoFocus
                   />
-                  <div className="flex gap-1">
+                  {/* Named, keyboard-operable swatches. Selection is carried by
+                      aria-pressed and a visible check — never by colour alone,
+                      which is invisible to anyone who can't distinguish them. */}
+                  <div role="group" aria-label="Label colour" className="flex gap-1">
                     {LABEL_COLORS.slice(0, 6).map(c => (
-                      <button key={c} onClick={() => setNewLabelColor(c)}
-                        className={`w-5 h-5 rounded-full border-2 transition-transform hover:scale-110 ${newLabelColor === c ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'}`}
-                        style={{ backgroundColor: c }} />
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setNewLabelColor(c)}
+                        aria-label={colorName(c)}
+                        aria-pressed={newLabelColor === c}
+                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${newLabelColor === c ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'}`}
+                        style={{ backgroundColor: c }}
+                      >
+                        {newLabelColor === c && <Check size={11} className="text-white drop-shadow" />}
+                      </button>
                     ))}
                   </div>
                   <button onClick={handleAddLabel} className="px-2.5 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">Add</button>

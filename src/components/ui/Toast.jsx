@@ -24,14 +24,40 @@ export function Toast({ toast, onRemove }) {
   );
 }
 
+// Two separate live regions, because the urgency differs and mixing them means
+// a routine "Task created" can interrupt — or be interrupted by — a real
+// failure. Errors are assertive (role="alert"); everything else is polite
+// (role="status"), which waits for a pause in speech.
+//
+// Only ADDED nodes are announced, so an existing toast is never re-read when a
+// different one appears or is dismissed. That falls out of keeping each toast
+// as its own child and never re-keying the list.
 export function ToastContainer({ toasts, onRemove }) {
+  const polite = toasts.filter(t => t.type !== 'error');
+  const assertive = toasts.filter(t => t.type === 'error');
+
+  const list = (items) => items.map(t => (
+    <div key={t.id} className="pointer-events-auto">
+      <Toast toast={t} onRemove={onRemove} />
+    </div>
+  ));
+
   return (
     <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
-      {toasts.map(t => (
-        <div key={t.id} className="pointer-events-auto">
-          <Toast toast={t} onRemove={onRemove} />
-        </div>
-      ))}
+      {/* Bare aria-live rather than role="status"/"alert": the regions are
+          always mounted (a live region has to exist before content lands in it
+          to be announced reliably), and an always-present role="alert" would
+          compete with the genuine one-off alerts elsewhere in the app, such as
+          the save-failure banner. */}
+      {/* No aria-label: a name on a role-less div is prohibited ARIA (axe flags
+          it), and a live region is not a landmark — it needs no name, only the
+          politeness setting. */}
+      <div data-live="polite" aria-live="polite" aria-atomic="false" className="flex flex-col gap-2">
+        {list(polite)}
+      </div>
+      <div data-live="assertive" aria-live="assertive" aria-atomic="false" className="flex flex-col gap-2">
+        {list(assertive)}
+      </div>
     </div>
   );
 }
