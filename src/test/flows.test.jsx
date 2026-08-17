@@ -233,6 +233,41 @@ describe('Accessibility', () => {
   });
 });
 
+describe('Bulk selection vs filters', () => {
+  // Selection survives filtering on purpose, so a selected-but-hidden task must
+  // be disclosed — otherwise a bulk delete silently takes something invisible.
+  it('discloses selected tasks the filter has hidden', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Select Refactor authentication module' }));
+    expect(screen.getByText(/1 selected/)).toBeInTheDocument();
+    expect(screen.queryByText(/hidden/)).not.toBeInTheDocument();
+
+    // Overdue hides it (it's future-dated) while it stays selected.
+    await user.click(screen.getByRole('button', { name: /^filter/i }));
+    await user.click(await screen.findByRole('button', { name: 'Overdue' }));
+
+    expect(screen.queryByText('Refactor authentication module')).not.toBeInTheDocument();
+    expect(screen.getByText(/1 selected/)).toBeInTheDocument();
+    expect(screen.getByText(/1 hidden/)).toBeInTheDocument();
+  });
+
+  it('names the hidden tasks in the bulk delete confirmation', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Select Refactor authentication module' }));
+    await user.click(screen.getByRole('button', { name: /^filter/i }));
+    await user.click(await screen.findByRole('button', { name: 'Overdue' }));
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/hidden by the current filter/i);
+    expect(dialog).toHaveTextContent(/Refactor authentication module/);
+  });
+});
+
 describe('Quick filters', () => {
   it('Overdue preset shows only overdue incomplete tasks; clearing restores', async () => {
     const user = userEvent.setup();
