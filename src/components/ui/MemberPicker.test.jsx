@@ -113,6 +113,24 @@ describe('MemberPicker', () => {
     expect(screen.queryByLabelText(/search people/i)).not.toBeInTheDocument();
   });
 
+  // The outside-click ref must wrap the trigger as well as the popover. With it
+  // on the popover alone, clicking the open trigger read as an outside click:
+  // mousedown closed the popover and the click reopened it, so the trigger
+  // could never close what it opened.
+  it('closes when its own trigger is clicked again', async () => {
+    const user = userEvent.setup();
+    render(<MemberPicker members={few} selectedIds={[]} onChange={() => {}} />);
+    const trigger = screen.getByRole('button', { name: /assign/i });
+
+    await user.click(trigger);
+    expect(screen.getByLabelText(/search people/i)).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(trigger);
+    expect(screen.queryByLabelText(/search people/i)).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('clears the query between openings', async () => {
     const user = userEvent.setup();
     render(<MemberPicker members={few} selectedIds={[]} onChange={() => {}} />);

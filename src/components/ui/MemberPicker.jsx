@@ -79,7 +79,11 @@ export function MemberPicker({
         <span className="text-xs text-gray-400 dark:text-gray-500">{emptyText}</span>
       )}
 
-      <div className="relative">
+      {/* The outside-click ref wraps the trigger AND the popover, matching
+          CustomSelect/DatePicker/TimePicker. With it on the popover alone, a
+          click on the open trigger was "outside": mousedown closed the popover
+          and the click then reopened it, so the trigger could never close it. */}
+      <div className="relative" ref={popoverRef}>
         <button
           onClick={() => setOpen(o => !o)}
           aria-label={label}
@@ -90,7 +94,7 @@ export function MemberPicker({
         </button>
 
         {open && (
-          <div ref={popoverRef} className="absolute z-30 mt-1 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg overflow-hidden">
+          <div className="absolute z-30 mt-1 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg overflow-hidden">
             <div className="flex items-center gap-2 px-2.5 py-2 border-b border-gray-100 dark:border-gray-700">
               <Search size={13} className="text-gray-400 flex-shrink-0" />
               <input

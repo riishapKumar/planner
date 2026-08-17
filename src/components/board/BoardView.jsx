@@ -236,6 +236,27 @@ export function BoardView({ onTaskClick, toast }) {
 
   const getFilteredTasksForBucket = (bucketId) => filteredByBucket[bucketId] || [];
 
+  // Selection deliberately survives filtering — the user picked those tasks, so
+  // silently dropping them would be its own surprise. But bulk actions run on
+  // the whole selection, so anything selected and no longer on screen has to be
+  // disclosed: counted in the bar and named before a delete.
+  const hiddenSelected = useMemo(() => {
+    if (selectedIds.size === 0) return [];
+    const visible = new Set();
+    for (const list of Object.values(filteredByBucket)) for (const t of list) visible.add(t.id);
+    return [...selectedIds].filter(id => !visible.has(id)).map(id => state.tasks[id]).filter(Boolean);
+  }, [selectedIds, filteredByBucket, state.tasks]);
+
+  // Name what the filter is hiding. A bare count would let a task the user
+  // can't see be deleted without it ever appearing in the confirmation.
+  const bulkDeleteMessage = (() => {
+    const n = selectedIds.size;
+    const base = `${n} task${n === 1 ? '' : 's'} will be permanently deleted. This can be undone with Ctrl+Z.`;
+    if (hiddenSelected.length === 0) return base;
+    const names = hiddenSelected.map(t => `"${t.title}"`).join(', ');
+    return `${base} ${hiddenSelected.length} of them ${hiddenSelected.length === 1 ? 'is' : 'are'} hidden by the current filter: ${names}.`;
+  })();
+
   const handleDragStart = ({ active }) => {
     if (active.data.current?.type === 'task') setActiveTask(active.data.current.task);
   };
@@ -534,7 +555,17 @@ export function BoardView({ onTaskClick, toast }) {
       {/* Bulk action bar */}
       {selectionActive && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 animate-fade-in">
-          <span className="text-sm font-medium px-1">{selectedIds.size} selected</span>
+          <span className="text-sm font-medium px-1">
+            {selectedIds.size} selected
+            {hiddenSelected.length > 0 && (
+              <span
+                className="ml-1 font-normal text-amber-600 dark:text-amber-500"
+                title={`Hidden by the current filter: ${hiddenSelected.map(t => t.title).join(', ')}`}
+              >
+                {` · ${hiddenSelected.length} hidden`}
+              </span>
+            )}
+          </span>
           <div className="w-px h-5 bg-gray-200 dark:bg-gray-700" />
           <button onClick={bulkComplete}
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
@@ -567,7 +598,7 @@ export function BoardView({ onTaskClick, toast }) {
       <ConfirmDialog
         open={bulkDeleteOpen} onClose={() => setBulkDeleteOpen(false)} onConfirm={bulkDelete}
         title="Delete selected tasks?"
-        message={`${selectedIds.size} task(s) will be permanently deleted. This can be undone with Ctrl+Z.`}
+        message={bulkDeleteMessage}
       />
     </div>
   );
