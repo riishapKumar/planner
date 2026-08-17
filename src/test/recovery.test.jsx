@@ -140,7 +140,9 @@ describe('Corrupted backup recovery — rendered app', () => {
     expect(Number.isNaN(Date.parse(t.createdAt))).toBe(false);
     expect(t.priority).toBe('urgent');                    // missing priority fell back
     expect(t.checklist).toHaveLength(1);                  // null entry dropped
-    expect(t.meeting.start).toMatch(/^\d{4}-\d{2}-\d{2}T09:00$/);
+    // No date is invented for a meeting that never had a usable one.
+    expect(t.meeting.start).toBeNull();
+    expect(t.meeting.subject).toBe('Kickoff');
     expect(t.assigneeIds).toEqual(['m1']);                // remapped and de-duplicated
     expect(t.labelIds).toEqual(['l1']);
   });
@@ -151,6 +153,39 @@ describe('Corrupted backup recovery — rendered app', () => {
     // silently show a different board than the user last left.
     await waitFor(() => {
       expect(persisted().filters.assigneeIds).toEqual([]);
+    });
+  });
+
+  // MemberPicker search does `(m.email || '').toLowerCase()`. A numeric email
+  // survives the `||` and then throws on toLowerCase, taking the drawer down
+  // mid-search. Normalizing email to string-or-null is what prevents it.
+  it('survives searching the member picker after loading a malformed email', async () => {
+    const user = userEvent.setup();
+    const backup = corruptedBackup();
+    backup.state.members.m1.email = 42;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /open task: remapped task/i }));
+    await user.click(await screen.findByRole('button', { name: /^assign$/i }));
+
+    // The query must NOT match the name: `name.includes(q) || email.includes(q)`
+    // short-circuits, so only a non-matching name reaches the email branch —
+    // which is exactly where a numeric email blows up.
+    await user.type(screen.getByLabelText(/search people/i), 'zzz');
+
+    expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/no people match/i)).toBeInTheDocument();
+  });
+
+  it('nulls the malformed email rather than rendering it as contact detail', async () => {
+    const backup = corruptedBackup();
+    backup.state.members.m1.email = 42;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
+
+    render(<App />);
+    await waitFor(() => {
+      expect(persisted().members.m1.email).toBeNull();
     });
   });
 

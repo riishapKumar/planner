@@ -858,7 +858,7 @@ describe('normalizeState — corrupted backups are repaired, not rejected', () =
         priority: 'medium', startDate: null, dueDate: '2026-03-01',
         labelIds: ['l1'], assigneeIds: ['m1'],
         checklist: [{ id: 'c1', text: 'step', completed: true }], notesList: [],
-        recurrence: null, recurrenceEnd: null, meeting: null,
+        recurrence: null, recurrenceEnd: null, recurrenceAnchor: null, meeting: null,
         completed: false, archived: false, order: 0,
         createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
       } },
@@ -940,14 +940,14 @@ describe('migrate()', () => {
     expect(out.tasks[firstId].meeting).toMatchObject({ id: 'mtg1', subject: 'Kickoff', start: '2026-03-01T14:00' });
   });
 
-  it('repairs a meeting missing its start rather than discarding what the user typed', () => {
+  it('keeps a meeting missing its start, with a null date rather than an invented one', () => {
     const s = makeState();
     const [firstId] = Object.keys(s.tasks);
     s.tasks[firstId].meeting = { id: 'mtg1', subject: 'Kickoff' };
     const m = migrate({ version: 2, state: s }).tasks[firstId].meeting;
     expect(m).not.toBeNull();
-    expect(m.subject).toBe('Kickoff');
-    expect(m.start).toMatch(/^\d{4}-\d{2}-\d{2}T09:00$/);
+    expect(m.subject).toBe('Kickoff');   // what the user typed survives
+    expect(m.start).toBeNull();          // what they never chose is not fabricated
   });
 
   // The chain must still carry the oldest backups all the way forward.

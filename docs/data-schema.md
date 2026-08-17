@@ -14,7 +14,7 @@ Everything lives under one `localStorage` key, `planner_v1`:
 
 ```jsonc
 {
-  "version": 4,       // SCHEMA_VERSION at the time of writing
+  "version": 5,       // SCHEMA_VERSION at the time of writing
   "state": { /* the slices below */ }
 }
 ```
@@ -30,7 +30,7 @@ destroys the only copy of someone's data.
 Two unrelated keys support features rather than data: `planner_reminders`
 (on/off) and `planner_reminded_on` (last daily-summary date).
 
-**Current schema version: `4`.**
+**Current schema version: `5`.**
 
 ---
 
@@ -67,13 +67,13 @@ updated or deleted.
 ### Plan
 
 ```js
-{ id, name, description?, color, archived: boolean, createdAt: ISO }
+{ id, name, description?, color, archived: boolean, createdAt: ISO, recovered?: true }
 ```
 
 ### Bucket
 
 ```js
-{ id, planId, name, color, order: number }
+{ id, planId, name, color, order: number, recovered?: true }
 ```
 
 ### Task
@@ -109,7 +109,7 @@ updated or deleted.
   id,
   provider: 'teams',                   // provider seam; see src/utils/meetings/providers.js
   subject: string,
-  start: 'yyyy-MM-ddTHH:mm',           // LOCAL wall time, no offset
+  start: 'yyyy-MM-ddTHH:mm' | null,    // LOCAL wall time, no offset; null = date not recovered
   durationMinutes: number,             // >= 1
   joinUrl: string | null,
   attendeeIds: string[],               // → members keys, unique
@@ -125,13 +125,13 @@ that writes UTC, because that file travels to other people and time zones.
 ### Member / Label / Priority
 
 ```js
-member   { id, name, email?, color }
+member   { id, name, email: string | null, color }
 label    { id, name, color }
 priority { id, name, color, order: number }
 ```
 
-`email` is optional; members without one cannot be added as meeting attendees and
-the UI says so rather than silently dropping them.
+`email` is `null` when absent or unusable; members without one cannot be added as
+meeting attendees and the UI says so rather than silently dropping them.
 
 ### Filters
 
@@ -170,8 +170,9 @@ counting toward another plan's statistics.
 ### Nullable
 
 `currentPlanId`, `task.startDate`, `task.dueDate`, `task.recurrence`,
-`task.recurrenceEnd`, `task.meeting`, `meeting.joinUrl`, and `null` inside
-`filters.assigneeIds`. Everything else is non-null after normalization.
+`task.recurrenceEnd`, `task.recurrenceAnchor`, `task.meeting`, `meeting.start`,
+`meeting.joinUrl`, `member.email`, and `null` inside `filters.assigneeIds`.
+Everything else is non-null after normalization.
 
 ---
 
@@ -186,6 +187,7 @@ throws** — the file-import path passes straight in from `JSON.parse`.
 | 1 | 2 | adds the `priorities` slice (defaults; existing `task.priority` keys already match) |
 | 2 | 3 | adds `task.meeting`, defaulting to `null` |
 | 3 | 4 | `task.assigneeId` → `task.assigneeIds[]`; filters renamed to match |
+| 4 | 5 | no data change — see below |
 
 Guarantees:
 
@@ -198,6 +200,19 @@ Guarantees:
 - **Same path everywhere.** localStorage loads and workspace file imports both go
   through `migrate()`, so a restored backup gets identical treatment.
 
+### Why v5 exists, and why it moves no data
+
+The v4 → v5 step is an identity transform, deliberately. No v4 workspace can
+contain a generated recovery container (that code never shipped), and every v4
+meeting was written with a start. What changed is the **contract**:
+
+- plans and buckets may carry `recovered: true`
+- `meeting.start` is now nullable
+
+A v4 reader would mishandle both rather than merely ignore them — it would treat
+a generated container as a user plan and duplicate it, and assume a start exists.
+The bump makes a v4 reader reject a v5 file instead.
+
 `SCHEMA_VERSION` changes only when the persisted canonical shape changes — never
 because validation got stricter.
 
@@ -205,9 +220,15 @@ because validation got stricter.
 
 ## Normalization and recovery
 
-`normalizeState(state)` is pure, deterministic and **idempotent**:
-`normalizeState(normalizeState(s))` deep-equals `normalizeState(s)`. It never
-mutates its input.
+`normalizeState(state, { now })` is pure and **idempotent**:
+`normalizeState(normalizeState(s, o), o)` deep-equals `normalizeState(s, o)`. It
+never mutates its input.
+
+`now` is an ISO reference instant used for every generated timestamp. The load
+and file-import boundaries each supply one, so a single repair uses one
+consistent instant and the result is reproducible. The documented fallback when
+it is omitted is the current clock, which makes that call clock-dependent —
+supply `now` whenever the result has to be comparable.
 
 The governing principle is **repair, don't reject**. Rejecting a damaged backup
 drops the user to seed data and costs them everything; repairing costs them
@@ -218,11 +239,14 @@ nothing.
 Per slice: drop records that aren't plain objects, key everything by its map key,
 set `id` to the key, and record an `oldId → key` alias when they disagreed.
 
-Ambiguity is resolved **deterministically, not by guesswork**. Keys are sorted, so
-when two records claim the same legacy id the first sorted key wins. Later
-claimants get no alias at all — a stale reference then resolves to nothing and
-falls through to the orphan policy rather than silently attaching to the wrong
-entity. An id already owned by a real record is never aliased away.
+Ambiguity is **never resolved by guesswork**. An old id claimed by exactly one
+record is aliased; an old id claimed by two or more is ambiguous and gets no
+alias at all — picking a winner by sort order or anything else would silently
+attach the reference to an arbitrary entity. A stale reference then resolves to
+nothing and follows the policy for its own type: member and label references are
+dropped, plan and bucket references go through recovery, a priority falls back,
+and `currentPlanId` uses its documented fallback rather than guessing. An id
+already owned by a real record is never aliased away.
 
 ### Pass two — references
 
@@ -246,16 +270,36 @@ Alex" into "assigned to nobody" and show a different board.
 ### Orphan policy
 
 Tasks are never deleted to make the data model tidy. Anything that cannot be
-placed goes to a deterministic recovery location:
+placed goes to a generated recovery container:
 
-- Plan `__recovered_plan__` — "Recovered items"
-- Bucket `__recovered_bucket__` — "Recovered tasks"
+- Plan — "Recovered items", preferring the id `__recovered_plan__`
+- Bucket — "Recovered tasks", preferring the id `__recovered_bucket__`
 
-These are created **only when something needs them**, so a healthy workspace never
-grows a stray plan. Because the ids are fixed, a second normalization finds them
-already present and adds nothing — that is what keeps the operation idempotent.
-They are ordinary records: rename, move tasks out, or delete the plan once
-you've sorted it out.
+Those ids are **preferred, not reserved.** An imported workspace may legitimately
+own them, and a user's record is never overwritten or repurposed to make room —
+the generated container takes a suffixed id (`__recovered_plan____2`) instead.
+
+Generated containers carry **`recovered: true`**. That marker, not the id, is how
+a later repair finds an existing container and reuses it rather than creating a
+second one — necessary precisely because the id may have been suffixed.
+
+Containers are created **only when something needs them**, so a healthy workspace
+never grows a stray plan. A second normalization finds no orphans (everything was
+placed on the first pass) and reuses any existing container, which is what keeps
+the operation idempotent.
+
+#### What you can do with a recovered task
+
+Recovery **preserves and exposes** the task: it is visible, editable, completable,
+archivable and deletable like any other, and can be moved between buckets *within*
+the Recovered items plan. The recovery plan itself can be renamed, archived or
+deleted.
+
+**Moving a task to a different plan is not supported yet.** The UI has no
+cross-plan move — bulk "Move to bucket" only lists buckets in the current plan.
+Rehoming a recovered task therefore means recreating it in the target plan by
+hand, or importing a corrected backup. This is a known Phase 0 limitation rather
+than an intended workflow.
 
 ### Field repair
 
@@ -270,7 +314,12 @@ you've sorted it out.
 | `checklist` / `notesList` | non-object entries dropped, remaining entries repaired |
 | `recurrence` | `null` unless `daily` / `weekly` / `monthly` |
 | `recurrenceEnd` | `null` unless a shape the reducer can advance |
-| `meeting` | `null` if not an object; otherwise repaired — an unusable `start` defaults to 09:00 today rather than discarding the subject and attendees |
+| `meeting` | `null` if not an object; otherwise repaired. An unusable `start` becomes **`null`** — the subject and attendees are kept, but a date the user never chose is not invented. The UI treats a startless meeting as a draft: it stays editable, and sending or exporting is disabled until a date is picked |
+| `member.email` | `null` unless it is a string containing `@` and no whitespace (a numeric email crashed picker search) |
+| `recurrenceAnchor` | `null` unless `{ start, due }` with integer days in 1–31 (either may be `null`) |
+| `currentView` | `board` unless one of the five supported views |
+| generated checklist / note ids | made unique, so a generated id cannot collide with an explicit one |
+| legacy `task.notes` (free text) | migrated into `notesList` as a real note rather than stranded on a dead field |
 | `priorities` (whole slice) | the built-in defaults if it would otherwise be empty |
 
 ---

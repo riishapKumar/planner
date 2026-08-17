@@ -1,28 +1,33 @@
-import { format } from 'date-fns';
 import { defaultPriorities } from '../utils/colors';
 
 // Two-pass repair for anything that comes out of localStorage or a backup file.
 //
 // Pass one fixes IDENTITY: the object-map key is canonical, and a record whose
 // internal `id` disagrees gets rewritten — recording an alias so references to
-// the old id can still be found.
+// the old id can still be found, but ONLY when that old id has exactly one
+// claimant. Ambiguity is never resolved by guessing.
 // Pass two fixes REFERENCES: every foreign key is resolved through those alias
-// maps, and anything still unresolvable is handled by the orphan policy below.
+// maps, and anything still unresolvable follows the orphan policy.
 //
 // Policy is repair-over-reject: rejecting a backup drops the user to seed data
-// and costs them everything, so we keep what can be kept. Tasks that can't be
-// placed are moved into a "Recovered items" plan rather than dropped or left
-// invisibly stranded. See docs/data-schema.md.
+// and costs them everything, so we keep what can be kept. See docs/data-schema.md.
 
-export const RECOVERY_PLAN_ID = '__recovered_plan__';
-export const RECOVERY_BUCKET_ID = '__recovered_bucket__';
+// Preferred ids for generated recovery containers. They are only *preferred* —
+// an imported workspace may legitimately own these keys, and a user record is
+// never overwritten or repurposed to make room. Generated containers carry
+// `recovered: true`, which is how a later pass finds and reuses one instead of
+// creating a second.
+export const RECOVERY_PLAN_BASE = '__recovered_plan__';
+export const RECOVERY_BUCKET_BASE = '__recovered_bucket__';
 export const RECOVERY_PLAN_NAME = 'Recovered items';
 export const RECOVERY_BUCKET_NAME = 'Recovered tasks';
 
+export const VIEWS = ['board', 'gantt', 'schedule', 'mytasks', 'archived'];
 const RECURRENCES = [null, 'daily', 'weekly', 'monthly'];
 const COMPLETION_STATUSES = ['all', 'completed', 'incomplete'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const EMAIL_RE = /^\S+@\S+$/;
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v, fallback) => (typeof v === 'string' ? v : fallback);
@@ -50,20 +55,40 @@ function localDateTime(v) {
   return hh <= 23 && mm <= 59 ? v : null;
 }
 
-// Timestamps are free-form ISO; anything unparseable becomes `fallback`.
+// Canonical ISO output, not merely "something Date.parse tolerated" — so two
+// equivalent spellings of the same instant normalize to one string and repeated
+// normalization is stable.
 function timestamp(v, fallback) {
   if (typeof v !== 'string') return fallback;
-  return Number.isNaN(Date.parse(v)) ? fallback : v;
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? fallback : new Date(ms).toISOString();
+}
+
+function email(v) {
+  if (typeof v !== 'string') return null;      // a number here crashes picker search
+  const trimmed = v.trim();
+  return EMAIL_RE.test(trimmed) ? trimmed : null;
+}
+
+// Day-of-month anchors for a monthly series; anything outside 1–31 is unusable.
+function recurrenceAnchor(v) {
+  if (!isPlainObject(v)) return null;
+  const day = (d) => {
+    const n = num(d, null);
+    return n !== null && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+  };
+  const start = day(v.start);
+  const due = day(v.due);
+  return start === null && due === null ? null : { start, due };
 }
 
 // ── Pass one: canonical identities ──────────────────────────────────────────
-// Returns the records keyed canonically, plus oldId → key aliases.
+// Returns records keyed canonically, plus oldId → key aliases.
 //
-// Ambiguity (two records claiming the same old id) is resolved deterministically
-// rather than by object insertion order: keys are sorted and the first claimant
-// wins. Later claimants are reported in `ambiguous` and simply don't get an
-// alias, so their stale references resolve to nothing and hit the orphan policy
-// instead of being silently attached to the wrong entity.
+// An old id claimed by more than one record is AMBIGUOUS and gets no alias at
+// all. Picking a winner (by sort order or anything else) would silently attach
+// a stale reference to an arbitrary entity; leaving it unresolved lets the
+// reference fall through to the documented policy for its type instead.
 function identities(slice) {
   const records = {};
   const alias = new Map();
@@ -74,49 +99,78 @@ function identities(slice) {
   for (const key of keys) {
     if (isPlainObject(slice[key])) records[key] = { ...slice[key], id: key };
   }
+
+  // Count claimants before aliasing anything, so insertion order can't decide.
+  const claims = new Map();
   for (const key of keys) {
     const oldId = slice[key]?.id;
     if (typeof oldId !== 'string' || oldId === key) continue;
     // Never alias away an id that a real record already owns.
     if (Object.prototype.hasOwnProperty.call(records, oldId)) continue;
-    if (alias.has(oldId)) { ambiguous.add(oldId); continue; }
-    alias.set(oldId, key);
+    if (!claims.has(oldId)) claims.set(oldId, []);
+    claims.get(oldId).push(key);
+  }
+  for (const [oldId, claimants] of claims) {
+    if (claimants.length === 1) alias.set(oldId, claimants[0]);
+    else ambiguous.add(oldId);
   }
   return { records, alias, ambiguous };
 }
 
-// ── Pass two: reference resolution ──────────────────────────────────────────
 const resolverFor = ({ records, alias }) => (id) => {
   if (typeof id !== 'string') return null;
   if (Object.prototype.hasOwnProperty.call(records, id)) return id;
   return alias.get(id) ?? null;
 };
 
+// First free id derived from `base`. Deterministic for a given set of taken ids.
+function reserveId(base, taken) {
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}__${n}`)) n += 1;
+  return `${base}__${n}`;
+}
+
+// A previously generated container, identified by its marker rather than by its
+// id — the id may have been suffixed to dodge a collision.
+const findGenerated = (map) => Object.keys(map).sort().find(k => map[k].recovered === true) ?? null;
+
+// Generated ids stay unique even when an explicit id already used the same
+// name, so two checklist rows can't share one id.
+function uniqueId(preferred, used) {
+  let candidate = preferred;
+  let n = 2;
+  while (used.has(candidate)) { candidate = `${preferred}-${n}`; n += 1; }
+  used.add(candidate);
+  return candidate;
+}
+
 function normalizeChecklist(v) {
-  return arr(v)
-    .filter(isPlainObject)
-    .map((c, i) => ({
-      ...c,
-      id: str(c.id, `check-${i}`),
-      text: str(c.text, ''),
-      completed: !!c.completed,
-    }));
+  const used = new Set();
+  const items = arr(v).filter(isPlainObject);
+  for (const c of items) if (typeof c.id === 'string' && !used.has(c.id)) used.add(c.id);
+  return items.map((c, i) => ({
+    ...c,
+    id: typeof c.id === 'string' && c.id ? c.id : uniqueId(`check-${i}`, used),
+    text: str(c.text, ''),
+    completed: !!c.completed,
+  }));
 }
 
 function normalizeNotes(v, now) {
-  return arr(v)
-    .filter(isPlainObject)
-    .map((n, i) => ({
-      ...n,
-      id: str(n.id, `note-${i}`),
-      text: str(n.text, ''),
-      authorName: str(n.authorName, 'Unknown'),
-      createdAt: timestamp(n.createdAt, now),
-      updatedAt: timestamp(n.updatedAt, now),
-    }));
+  const used = new Set();
+  const items = arr(v).filter(isPlainObject);
+  for (const n of items) if (typeof n.id === 'string' && !used.has(n.id)) used.add(n.id);
+  return items.map((n, i) => ({
+    ...n,
+    id: typeof n.id === 'string' && n.id ? n.id : uniqueId(`note-${i}`, used),
+    text: str(n.text, ''),
+    authorName: str(n.authorName, 'Unknown'),
+    createdAt: timestamp(n.createdAt, now),
+    updatedAt: timestamp(n.updatedAt, now),
+  }));
 }
 
-// null unless it's a shape the reducer can actually advance.
 function normalizeRecurrenceEnd(v) {
   if (!isPlainObject(v)) return null;
   if (v.type === 'after') {
@@ -130,19 +184,18 @@ function normalizeRecurrenceEnd(v) {
   return null;
 }
 
-function normalizeMeeting(v, resolveMember, now, todayLocal) {
+// An unusable `start` becomes null rather than an invented appointment: the
+// subject and attendees are what the user actually typed, but a date they never
+// chose would be a fabricated commitment. The UI treats a startless meeting as
+// a draft and asks for a date before it can be sent or exported.
+function normalizeMeeting(v, resolveMember, now) {
   if (!isPlainObject(v)) return null;
-  // An unusable start is repaired, not grounds for dropping the meeting: the
-  // subject and attendee list are the parts the user actually typed, and the
-  // date is the one field they can trivially re-pick. Defaults to 09:00 today,
-  // consistent with how a newly scheduled meeting starts out.
-  const start = localDateTime(v.start) ?? `${todayLocal}T09:00`;
   return {
     ...v,
     id: str(v.id, 'meeting'),
     provider: str(v.provider, 'teams'),
     subject: str(v.subject, ''),
-    start,
+    start: localDateTime(v.start),
     durationMinutes: Math.max(1, Math.floor(num(v.durationMinutes, 30))),
     joinUrl: str(v.joinUrl, null),
     attendeeIds: uniq(strArr(v.attendeeIds).map(resolveMember).filter(Boolean)),
@@ -151,11 +204,21 @@ function normalizeMeeting(v, resolveMember, now, todayLocal) {
   };
 }
 
-export function normalizeState(state) {
-  const now = new Date().toISOString();
-  // Local, not the UTC date inside `now` — every date the app stores is local
-  // wall time, and mixing the two shifts dates for anyone west of UTC.
-  const todayLocal = format(new Date(), 'yyyy-MM-dd');
+/**
+ * Repair a persisted state object into the canonical shape.
+ *
+ * Pure, deterministic and idempotent GIVEN the same `now`:
+ * normalizeState(normalizeState(s, o), o) deep-equals normalizeState(s, o).
+ * Never mutates its input.
+ *
+ * @param state raw persisted state (anything at all — null, a string, an array)
+ * @param options.now ISO reference instant used for every generated timestamp.
+ *   The load/import boundary supplies one so a repair is reproducible. The
+ *   documented fallback is the current clock, which makes the call
+ *   non-deterministic — supply `now` when the result must be comparable.
+ */
+export function normalizeState(state, { now: nowOption } = {}) {
+  const now = timestamp(nowOption, new Date().toISOString());
   const src = isPlainObject(state) ? state : {};
 
   // ── Pass one ──────────────────────────────────────────────────────────────
@@ -185,7 +248,7 @@ export function normalizeState(state) {
 
   const members = {};
   for (const [id, m] of Object.entries(memberIds.records)) {
-    members[id] = { ...m, name: str(m.name, 'Unknown member'), color: str(m.color, '#9ca3af') };
+    members[id] = { ...m, name: str(m.name, 'Unknown member'), email: email(m.email), color: str(m.color, '#9ca3af') };
   }
 
   const labels = {};
@@ -195,37 +258,48 @@ export function normalizeState(state) {
 
   let priorities = {};
   for (const [id, p] of Object.entries(priorityIds.records)) {
-    priorities[id] = {
-      ...p,
-      name: str(p.name, 'Priority'),
-      color: str(p.color, '#9ca3af'),
-      order: num(p.order, 0),
-    };
+    priorities[id] = { ...p, name: str(p.name, 'Priority'), color: str(p.color, '#9ca3af'), order: num(p.order, 0) };
   }
-  // Every task carries a priority id and the pickers read this slice, so an
-  // unusable one would leave the UI with no priorities at all.
   if (Object.keys(priorities).length === 0) priorities = defaultPriorities();
   const fallbackPriorityId = Object.values(priorities).sort((a, b) => a.order - b.order)[0].id;
 
-  // Recovery records are created only if something actually needs them, so a
-  // healthy workspace never grows a stray plan. Because the ids are fixed, a
-  // second pass finds them already present and adds nothing — that's what keeps
-  // normalization idempotent.
-  let needsRecoveryPlan = false;
-  let needsRecoveryBucket = false;
+  // Recovery containers are resolved lazily: nothing is created for a healthy
+  // workspace. An existing generated container is reused (found by marker, not
+  // by id), and otherwise an id is derived that cannot collide with a record
+  // the user owns.
+  let recoveryPlanId = null;
+  let createdRecoveryPlan = false;
+  const getRecoveryPlanId = () => {
+    if (recoveryPlanId) return recoveryPlanId;
+    const existing = findGenerated(plans);
+    if (existing) { recoveryPlanId = existing; return recoveryPlanId; }
+    recoveryPlanId = reserveId(RECOVERY_PLAN_BASE, new Set(Object.keys(plans)));
+    createdRecoveryPlan = true;
+    return recoveryPlanId;
+  };
 
   const buckets = {};
   for (const [id, b] of Object.entries(bucketIds.records)) {
-    let planId = resolvePlan(b.planId);
-    if (!planId) { planId = RECOVERY_PLAN_ID; needsRecoveryPlan = true; }
+    const resolved = resolvePlan(b.planId);
     buckets[id] = {
       ...b,
-      planId,
+      planId: resolved ?? getRecoveryPlanId(),
       name: str(b.name, 'Untitled bucket'),
       color: str(b.color, '#94a3b8'),
       order: num(b.order, 0),
     };
   }
+
+  let recoveryBucketId = null;
+  let createdRecoveryBucket = false;
+  const getRecoveryBucketId = () => {
+    if (recoveryBucketId) return recoveryBucketId;
+    const existing = findGenerated(buckets);
+    if (existing) { recoveryBucketId = existing; return recoveryBucketId; }
+    recoveryBucketId = reserveId(RECOVERY_BUCKET_BASE, new Set(Object.keys(buckets)));
+    createdRecoveryBucket = true;
+    return recoveryBucketId;
+  };
 
   const tasks = {};
   let taskIndex = 0;
@@ -238,16 +312,19 @@ export function normalizeState(state) {
     if (bucketId) {
       planId = buckets[bucketId].planId;
     } else {
-      bucketId = RECOVERY_BUCKET_ID;
-      planId = RECOVERY_PLAN_ID;
-      needsRecoveryBucket = true;
-      needsRecoveryPlan = true;
+      bucketId = getRecoveryBucketId();
+      planId = getRecoveryPlanId();
     }
 
     // Legacy single assignee (v3 and earlier, or a hand-edited file) folds into
     // the list rather than lingering as a second source of truth.
-    const legacy = typeof t.assigneeId === 'string' ? [t.assigneeId] : [];
-    const { assigneeId: _legacy, ...rest } = t;
+    const legacyAssignee = typeof t.assigneeId === 'string' ? [t.assigneeId] : [];
+    // Legacy free-text `notes` (pre-notesList) becomes a real note so the text
+    // the user wrote stays visible instead of being stranded on a dead field.
+    const legacyNotes = typeof t.notes === 'string' && t.notes.trim()
+      ? [{ id: 'note-legacy', text: t.notes.trim(), authorName: 'Unknown', createdAt: now, updatedAt: now }]
+      : [];
+    const { assigneeId: _a, notes: _n, ...rest } = t;
 
     tasks[id] = {
       ...rest,
@@ -259,13 +336,14 @@ export function normalizeState(state) {
       priority: resolvePriority(t.priority) ?? fallbackPriorityId,
       startDate: isoDate(t.startDate),
       dueDate: isoDate(t.dueDate),
-      assigneeIds: uniq([...strArr(t.assigneeIds), ...legacy].map(resolveMember).filter(Boolean)),
+      assigneeIds: uniq([...strArr(t.assigneeIds), ...legacyAssignee].map(resolveMember).filter(Boolean)),
       labelIds: uniq(strArr(t.labelIds).map(resolveLabel).filter(Boolean)),
       checklist: normalizeChecklist(t.checklist),
-      notesList: normalizeNotes(t.notesList, now),
+      notesList: [...legacyNotes, ...normalizeNotes(t.notesList, now)],
       recurrence: RECURRENCES.includes(t.recurrence) ? t.recurrence ?? null : null,
       recurrenceEnd: normalizeRecurrenceEnd(t.recurrenceEnd),
-      meeting: normalizeMeeting(t.meeting, resolveMember, now, todayLocal),
+      recurrenceAnchor: recurrenceAnchor(t.recurrenceAnchor),
+      meeting: normalizeMeeting(t.meeting, resolveMember, now),
       completed: !!t.completed,
       archived: !!t.archived,
       order: num(t.order, taskIndex),
@@ -275,23 +353,25 @@ export function normalizeState(state) {
     taskIndex += 1;
   }
 
-  if (needsRecoveryPlan && !plans[RECOVERY_PLAN_ID]) {
-    plans[RECOVERY_PLAN_ID] = {
-      id: RECOVERY_PLAN_ID,
+  if (createdRecoveryPlan) {
+    plans[recoveryPlanId] = {
+      id: recoveryPlanId,
       name: RECOVERY_PLAN_NAME,
       description: 'Items whose plan or bucket could not be resolved when this workspace was loaded.',
       color: '#64748b',
       archived: false,
+      recovered: true,
       createdAt: now,
     };
   }
-  if (needsRecoveryBucket && !buckets[RECOVERY_BUCKET_ID]) {
-    buckets[RECOVERY_BUCKET_ID] = {
-      id: RECOVERY_BUCKET_ID,
-      planId: RECOVERY_PLAN_ID,
+  if (createdRecoveryBucket) {
+    buckets[recoveryBucketId] = {
+      id: recoveryBucketId,
+      planId: getRecoveryPlanId(),
       name: RECOVERY_BUCKET_NAME,
       color: '#94a3b8',
       order: 0,
+      recovered: true,
     };
   }
 
@@ -320,13 +400,15 @@ export function normalizeState(state) {
     completionStatus: COMPLETION_STATUSES.includes(f.completionStatus) ? f.completionStatus : 'all',
   };
 
-  // A junk currentPlanId would render an empty app while plans exist, so fall
-  // back to the earliest plan (ties broken by id) instead of nothing.
+  // An unusable currentPlanId would render an empty app while plans exist. An
+  // ambiguous id resolves to nothing and is NOT guessed at — it just falls
+  // through to this fallback, which prefers a plan the sidebar actually shows.
   let currentPlanId = resolvePlan(src.currentPlanId);
   if (!currentPlanId) {
-    const first = Object.values(plans)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
-    currentPlanId = first ? first.id : null;
+    const byAge = (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+    const active = Object.values(plans).filter(p => !p.archived).sort(byAge);
+    const any = Object.values(plans).sort(byAge);
+    currentPlanId = (active[0] ?? any[0])?.id ?? null;
   }
 
   return {
@@ -338,7 +420,7 @@ export function normalizeState(state) {
     labels,
     priorities,
     filters,
-    currentView: str(src.currentView, 'board'),
+    currentView: VIEWS.includes(src.currentView) ? src.currentView : 'board',
     currentPlanId,
     darkMode: !!src.darkMode,
     sidebarCollapsed: !!src.sidebarCollapsed,

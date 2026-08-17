@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
   normalizeState,
-  RECOVERY_PLAN_ID,
-  RECOVERY_BUCKET_ID,
+  RECOVERY_PLAN_BASE,
+  RECOVERY_BUCKET_BASE,
+  VIEWS,
 } from './normalize';
+
+// A fixed reference instant. Supplying it is what makes a repair reproducible;
+// without it normalizeState falls back to the wall clock.
+const FIXED_NOW = '2026-06-15T12:00:00.000Z';
 import { normalizeState as reExported, migrate, validateState, SCHEMA_VERSION } from './PlannerContext';
 
 // Every corruption class Phase 0A calls out. The rule under test throughout is
@@ -145,19 +150,20 @@ describe('normalizeState — pass two: foreign references', () => {
     expect(out.tasks.t1).not.toHaveProperty('assigneeId');
   });
 
-  it('resolves ambiguous duplicate legacy ids deterministically and does not guess', () => {
-    // Two members both claim 'dup'. Sorted-key order makes 'a' the winner every
-    // run; 'b' gets no alias, so a stale 'dup' reference never silently attaches
-    // to the wrong person.
+  it('refuses to alias an ambiguous legacy id rather than picking a winner', () => {
+    // Two members both claim 'dup'. Choosing one — by sort order or anything
+    // else — would silently attach the reference to an arbitrary person, so
+    // 'dup' gets no alias and the reference is dropped instead.
     const build = () => ({
       ...withPlan(),
       members: { b: { id: 'dup', name: 'B' }, a: { id: 'dup', name: 'A' } },
       tasks: { t1: { id: 't1', bucketId: 'b1', title: 'T', assigneeIds: ['dup'] } },
     });
-    const first = normalizeState(build());
-    const second = normalizeState(build());
-    expect(first.tasks.t1.assigneeIds).toEqual(['a']);
-    expect(second.tasks.t1.assigneeIds).toEqual(first.tasks.t1.assigneeIds);
+    expect(normalizeState(build()).tasks.t1.assigneeIds).toEqual([]);
+    // Both records survive under their own keys; neither is renamed.
+    const out = normalizeState(build());
+    expect(out.members.a.name).toBe('A');
+    expect(out.members.b.name).toBe('B');
   });
 
   it('drops references to entities that do not exist at all', () => {
@@ -206,10 +212,10 @@ describe('normalizeState — pass two: foreign references', () => {
 describe('normalizeState — orphan recovery policy', () => {
   it('moves a task with an unresolvable bucket into Recovered items', () => {
     const out = normalizeState({ ...withPlan(), tasks: { t1: { id: 't1', bucketId: 'gone', title: 'Orphan' } } });
-    expect(out.tasks.t1.bucketId).toBe(RECOVERY_BUCKET_ID);
-    expect(out.tasks.t1.planId).toBe(RECOVERY_PLAN_ID);
-    expect(out.plans[RECOVERY_PLAN_ID]).toBeDefined();
-    expect(out.buckets[RECOVERY_BUCKET_ID].planId).toBe(RECOVERY_PLAN_ID);
+    expect(out.tasks.t1.bucketId).toBe(RECOVERY_BUCKET_BASE);
+    expect(out.tasks.t1.planId).toBe(RECOVERY_PLAN_BASE);
+    expect(out.plans[RECOVERY_PLAN_BASE]).toBeDefined();
+    expect(out.buckets[RECOVERY_BUCKET_BASE].planId).toBe(RECOVERY_PLAN_BASE);
   });
 
   it('keeps a bucket and its tasks together when only the plan is missing', () => {
@@ -218,9 +224,9 @@ describe('normalizeState — orphan recovery policy', () => {
       buckets: { b1: { id: 'b1', planId: 'gone', name: 'Backlog' } },
       tasks: { t1: { id: 't1', bucketId: 'b1', title: 'Still here' } },
     });
-    expect(out.buckets.b1.planId).toBe(RECOVERY_PLAN_ID);
+    expect(out.buckets.b1.planId).toBe(RECOVERY_PLAN_BASE);
     expect(out.tasks.t1.bucketId).toBe('b1');          // stays in its own bucket
-    expect(out.tasks.t1.planId).toBe(RECOVERY_PLAN_ID); // bucket decides the plan
+    expect(out.tasks.t1.planId).toBe(RECOVERY_PLAN_BASE); // bucket decides the plan
   });
 
   it('takes the plan from the bucket so a task cannot straddle two plans', () => {
@@ -237,8 +243,8 @@ describe('normalizeState — orphan recovery policy', () => {
 
   it('never invents recovery records for a healthy workspace', () => {
     const out = normalizeState({ ...withPlan(), tasks: { t1: { id: 't1', bucketId: 'b1', title: 'T' } } });
-    expect(out.plans[RECOVERY_PLAN_ID]).toBeUndefined();
-    expect(out.buckets[RECOVERY_BUCKET_ID]).toBeUndefined();
+    expect(out.plans[RECOVERY_PLAN_BASE]).toBeUndefined();
+    expect(out.buckets[RECOVERY_BUCKET_BASE]).toBeUndefined();
   });
 
   it('does not drop orphaned tasks', () => {
@@ -247,6 +253,334 @@ describe('normalizeState — orphan recovery policy', () => {
       tasks: { t1: { id: 't1', title: 'A' }, t2: { id: 't2', title: 'B' } },
     });
     expect(Object.keys(out.tasks).sort()).toEqual(['t1', 't2']);
+  });
+});
+
+// ── Finding 1: recovery identities must not collide with user records ───────
+describe('normalizeState — recovery id collisions', () => {
+  // A workspace that legitimately owns both reserved-looking keys.
+  const withReservedIds = () => ({
+    ...bare(),
+    plans: {
+      [RECOVERY_PLAN_BASE]: { id: RECOVERY_PLAN_BASE, name: 'My real plan', createdAt: '2026-01-01T00:00:00.000Z' },
+    },
+    buckets: {
+      [RECOVERY_BUCKET_BASE]: { id: RECOVERY_BUCKET_BASE, planId: RECOVERY_PLAN_BASE, name: 'My real bucket', order: 0 },
+    },
+    tasks: { orphan: { id: 'orphan', bucketId: 'vanished', title: 'Orphan' } },
+  });
+
+  it('does not overwrite or repurpose user records owning the reserved ids', () => {
+    const out = normalizeState(withReservedIds(), { now: FIXED_NOW });
+    expect(out.plans[RECOVERY_PLAN_BASE].name).toBe('My real plan');
+    expect(out.plans[RECOVERY_PLAN_BASE].recovered).toBeUndefined();
+    expect(out.buckets[RECOVERY_BUCKET_BASE].name).toBe('My real bucket');
+    expect(out.buckets[RECOVERY_BUCKET_BASE].recovered).toBeUndefined();
+  });
+
+  it('still recovers the orphan, under a non-colliding generated id', () => {
+    const out = normalizeState(withReservedIds(), { now: FIXED_NOW });
+    const task = out.tasks.orphan;
+    expect(task.bucketId).not.toBe(RECOVERY_BUCKET_BASE);
+    expect(out.buckets[task.bucketId].recovered).toBe(true);
+    expect(out.plans[task.planId].recovered).toBe(true);
+    expect(task.planId).not.toBe(RECOVERY_PLAN_BASE);
+  });
+
+  it('recovers an orphan BUCKET without colliding either', () => {
+    const out = normalizeState({
+      ...withReservedIds(),
+      buckets: {
+        [RECOVERY_BUCKET_BASE]: { id: RECOVERY_BUCKET_BASE, planId: RECOVERY_PLAN_BASE, name: 'My real bucket', order: 0 },
+        stray: { id: 'stray', planId: 'gone', name: 'Stray bucket', order: 0 },
+      },
+      tasks: { t1: { id: 't1', bucketId: 'stray', title: 'Rides along' } },
+    }, { now: FIXED_NOW });
+
+    expect(out.buckets.stray.planId).not.toBe(RECOVERY_PLAN_BASE);
+    expect(out.plans[out.buckets.stray.planId].recovered).toBe(true);
+    expect(out.tasks.t1.bucketId).toBe('stray');   // bucket kept its tasks
+  });
+
+  it('keeps task.planId equal to its bucket planId in every case', () => {
+    const out = normalizeState(withReservedIds(), { now: FIXED_NOW });
+    for (const t of Object.values(out.tasks)) {
+      expect(t.planId).toBe(out.buckets[t.bucketId].planId);
+    }
+  });
+
+  it('is idempotent in the collision case and creates no second container', () => {
+    const once = normalizeState(withReservedIds(), { now: FIXED_NOW });
+    const twice = normalizeState(once, { now: FIXED_NOW });
+    expect(twice).toEqual(once);
+    expect(Object.keys(twice.plans).sort()).toEqual(Object.keys(once.plans).sort());
+    expect(Object.keys(twice.buckets).sort()).toEqual(Object.keys(once.buckets).sort());
+  });
+
+  it('reuses an existing generated container instead of adding another', () => {
+    // A later repair on a workspace that already holds a generated container
+    // finds it by marker — the id may have been suffixed, so id matching alone
+    // would not have found it.
+    const once = normalizeState(withReservedIds(), { now: FIXED_NOW });
+    const withNewOrphan = { ...once, tasks: { ...once.tasks, fresh: { id: 'fresh', bucketId: 'nowhere', title: 'New orphan' } } };
+    const out = normalizeState(withNewOrphan, { now: FIXED_NOW });
+
+    const generatedPlans = Object.values(out.plans).filter(p => p.recovered);
+    const generatedBuckets = Object.values(out.buckets).filter(b => b.recovered);
+    expect(generatedPlans).toHaveLength(1);
+    expect(generatedBuckets).toHaveLength(1);
+    expect(out.tasks.fresh.bucketId).toBe(generatedBuckets[0].id);
+  });
+});
+
+// ── Finding 2: ambiguity is never resolved by guessing ──────────────────────
+describe('normalizeState — ambiguous legacy ids across every entity type', () => {
+  const twoClaimants = (slice, extra = {}) => ({
+    ...bare(),
+    [slice]: { z: { id: 'dup', name: 'Z' }, a: { id: 'dup', name: 'A' } },
+    ...extra,
+  });
+
+  it('aliases a UNIQUE old id but not an ambiguous one', () => {
+    const unique = normalizeState({
+      ...withPlan(),
+      members: { only: { id: 'dup', name: 'Only' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', assigneeIds: ['dup'] } },
+    }, { now: FIXED_NOW });
+    expect(unique.tasks.t1.assigneeIds).toEqual(['only']);
+
+    const ambiguous = normalizeState({
+      ...withPlan(),
+      members: { a: { id: 'dup', name: 'A' }, z: { id: 'dup', name: 'Z' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', assigneeIds: ['dup'] } },
+    }, { now: FIXED_NOW });
+    expect(ambiguous.tasks.t1.assigneeIds).toEqual([]);
+  });
+
+  it('drops an ambiguous member reference', () => {
+    const out = normalizeState(twoClaimants('members', {
+      ...withPlan(), members: { z: { id: 'dup', name: 'Z' }, a: { id: 'dup', name: 'A' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', assigneeIds: ['dup'] } },
+      filters: { assigneeIds: ['dup'] },
+    }), { now: FIXED_NOW });
+    expect(out.tasks.t1.assigneeIds).toEqual([]);
+    expect(out.filters.assigneeIds).toEqual([]);
+  });
+
+  it('drops an ambiguous label reference', () => {
+    const out = normalizeState({
+      ...withPlan(),
+      labels: { z: { id: 'dup', name: 'Z' }, a: { id: 'dup', name: 'A' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', labelIds: ['dup'] } },
+    }, { now: FIXED_NOW });
+    expect(out.tasks.t1.labelIds).toEqual([]);
+  });
+
+  it('sends an ambiguous BUCKET reference through the recovery policy', () => {
+    const out = normalizeState({
+      ...bare(),
+      plans: { p1: { id: 'p1', name: 'P', createdAt: '2026-01-01T00:00:00.000Z' } },
+      buckets: { z: { id: 'dup', planId: 'p1' }, a: { id: 'dup', planId: 'p1' } },
+      tasks: { t1: { id: 't1', bucketId: 'dup', title: 'T' } },
+    }, { now: FIXED_NOW });
+    expect(out.plans[out.tasks.t1.planId].recovered).toBe(true);
+    expect(out.buckets[out.tasks.t1.bucketId].recovered).toBe(true);
+  });
+
+  it('sends an ambiguous PLAN reference through the recovery policy', () => {
+    const out = normalizeState({
+      ...bare(),
+      plans: { z: { id: 'dup', name: 'Z', createdAt: '2026-01-01T00:00:00.000Z' }, a: { id: 'dup', name: 'A', createdAt: '2026-01-01T00:00:00.000Z' } },
+      buckets: { b1: { id: 'b1', planId: 'dup', name: 'B' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', title: 'T' } },
+    }, { now: FIXED_NOW });
+    expect(out.plans[out.buckets.b1.planId].recovered).toBe(true);
+  });
+
+  it('sends an ambiguous PRIORITY reference to the normal fallback', () => {
+    const out = normalizeState({
+      ...withPlan(),
+      priorities: { urgent: { id: 'dup', name: 'Urgent', order: 0 }, low: { id: 'dup', name: 'Low', order: 1 } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', priority: 'dup' } },
+    }, { now: FIXED_NOW });
+    expect(out.tasks.t1.priority).toBe('urgent');   // lowest order, not a guess at 'dup'
+  });
+
+  it('does not guess an ambiguous currentPlanId', () => {
+    const out = normalizeState({
+      ...bare(),
+      plans: {
+        z: { id: 'dup', name: 'Z', createdAt: '2026-02-01T00:00:00.000Z' },
+        a: { id: 'dup', name: 'A', createdAt: '2026-01-01T00:00:00.000Z' },
+      },
+      currentPlanId: 'dup',
+    }, { now: FIXED_NOW });
+    // Falls through to the documented fallback (earliest active plan) rather
+    // than resolving the ambiguous alias to either claimant.
+    expect(out.currentPlanId).toBe('a');
+  });
+
+  it('handles three claimants', () => {
+    const out = normalizeState({
+      ...withPlan(),
+      members: { a: { id: 'dup', name: 'A' }, m: { id: 'dup', name: 'M' }, z: { id: 'dup', name: 'Z' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', assigneeIds: ['dup'] } },
+    }, { now: FIXED_NOW });
+    expect(out.tasks.t1.assigneeIds).toEqual([]);
+    expect(Object.keys(out.members).sort()).toEqual(['a', 'm', 'z']);
+  });
+
+  it('gives the same answer regardless of input insertion order', () => {
+    const forward = normalizeState({
+      ...withPlan(),
+      members: { a: { id: 'dup', name: 'A' }, z: { id: 'dup', name: 'Z' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', assigneeIds: ['dup'] } },
+    }, { now: FIXED_NOW });
+    const reversed = normalizeState({
+      ...withPlan(),
+      members: { z: { id: 'dup', name: 'Z' }, a: { id: 'dup', name: 'A' } },
+      tasks: { t1: { id: 't1', bucketId: 'b1', assigneeIds: ['dup'] } },
+    }, { now: FIXED_NOW });
+    expect(forward.tasks.t1.assigneeIds).toEqual(reversed.tasks.t1.assigneeIds);
+    expect(forward.tasks.t1.assigneeIds).toEqual([]);
+  });
+});
+
+// ── Finding 3: no wall-clock dependence ─────────────────────────────────────
+describe('normalizeState — determinism', () => {
+  const damaged = () => ({
+    ...withPlan(),
+    tasks: { t1: { id: 't1', bucketId: 'b1', createdAt: 'garbage', updatedAt: null, notesList: [{ text: 'n' }] } },
+  });
+
+  it('produces an identical result under different system dates when given the same reference', () => {
+    const real = Date.now;
+    try {
+      Date.now = () => new Date('2020-05-05T05:05:05.000Z').getTime();
+      const a = normalizeState(damaged(), { now: FIXED_NOW });
+      Date.now = () => new Date('2031-12-31T23:59:59.000Z').getTime();
+      const b = normalizeState(damaged(), { now: FIXED_NOW });
+      expect(b).toEqual(a);
+      expect(a.tasks.t1.createdAt).toBe(FIXED_NOW);
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  it('uses the supplied reference for every generated timestamp', () => {
+    const out = normalizeState(damaged(), { now: FIXED_NOW });
+    expect(out.tasks.t1.createdAt).toBe(FIXED_NOW);
+    expect(out.tasks.t1.updatedAt).toBe(FIXED_NOW);
+    expect(out.tasks.t1.notesList[0].createdAt).toBe(FIXED_NOW);
+  });
+
+  it('canonicalises timestamps instead of echoing whatever Date.parse accepted', () => {
+    const out = normalizeState({
+      ...withPlan(),
+      tasks: { t1: { id: 't1', bucketId: 'b1', createdAt: '2026-01-01', updatedAt: 'Jan 2, 2026 00:00:00 UTC' } },
+    }, { now: FIXED_NOW });
+    expect(out.tasks.t1.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(out.tasks.t1.updatedAt).toBe('2026-01-02T00:00:00.000Z');
+  });
+
+  it('threads the reference through migrate()', () => {
+    const out = migrate({ version: 4, state: damaged() }, { now: FIXED_NOW });
+    expect(out.tasks.t1.createdAt).toBe(FIXED_NOW);
+  });
+});
+
+// ── Finding 4: the rest of the canonical fields ─────────────────────────────
+describe('normalizeState — remaining canonical fields', () => {
+  it('keeps a valid member email and nulls anything else', () => {
+    const out = normalizeState({
+      ...bare(),
+      members: {
+        ok: { id: 'ok', name: 'Ok', email: 'alex@co.com' },
+        num: { id: 'num', name: 'Num', email: 42 },
+        blank: { id: 'blank', name: 'Blank', email: '   ' },
+        missing: { id: 'missing', name: 'Missing' },
+        obj: { id: 'obj', name: 'Obj', email: { at: 'x' } },
+      },
+    }, { now: FIXED_NOW });
+    expect(out.members.ok.email).toBe('alex@co.com');
+    expect(out.members.num.email).toBeNull();
+    expect(out.members.blank.email).toBeNull();
+    expect(out.members.missing.email).toBeNull();
+    expect(out.members.obj.email).toBeNull();
+  });
+
+  it('validates recurrenceAnchor day ranges', () => {
+    const anchor = (v) => normalizeState({ ...withPlan(), tasks: { t1: { recurrenceAnchor: v } } }, { now: FIXED_NOW }).tasks.t1.recurrenceAnchor;
+    expect(anchor({ start: 1, due: 31 })).toEqual({ start: 1, due: 31 });
+    expect(anchor({ start: null, due: 15 })).toEqual({ start: null, due: 15 });
+    expect(anchor({ start: 0, due: 32 })).toBeNull();
+    expect(anchor({ start: 1.5, due: 'x' })).toBeNull();
+    expect(anchor('nope')).toBeNull();
+    expect(anchor(undefined)).toBeNull();
+  });
+
+  it.each(VIEWS)('accepts the supported view %s', (view) => {
+    expect(normalizeState({ ...bare(), currentView: view }, { now: FIXED_NOW }).currentView).toBe(view);
+  });
+
+  it.each(['kanban', '', 7, null, undefined, {}])('falls back to board for the unsupported view %p', (view) => {
+    expect(normalizeState({ ...bare(), currentView: view }, { now: FIXED_NOW }).currentView).toBe('board');
+  });
+
+  it('prefers an ACTIVE plan for currentPlanId', () => {
+    const out = normalizeState({
+      ...bare(),
+      plans: {
+        old: { id: 'old', name: 'Archived', archived: true, createdAt: '2026-01-01T00:00:00.000Z' },
+        live: { id: 'live', name: 'Active', createdAt: '2026-05-01T00:00:00.000Z' },
+      },
+      currentPlanId: 'gone',
+    }, { now: FIXED_NOW });
+    expect(out.currentPlanId).toBe('live');
+  });
+
+  it('falls back to an archived plan only when nothing active exists', () => {
+    const out = normalizeState({
+      ...bare(),
+      plans: { old: { id: 'old', name: 'Archived', archived: true, createdAt: '2026-01-01T00:00:00.000Z' } },
+      currentPlanId: 'gone',
+    }, { now: FIXED_NOW });
+    expect(out.currentPlanId).toBe('old');
+  });
+
+  it('migrates a legacy free-text notes field into notesList', () => {
+    const out = normalizeState({
+      ...withPlan(),
+      tasks: { t1: { id: 't1', bucketId: 'b1', notes: 'Remember the milk' } },
+    }, { now: FIXED_NOW });
+    expect(out.tasks.t1).not.toHaveProperty('notes');
+    expect(out.tasks.t1.notesList).toHaveLength(1);
+    expect(out.tasks.t1.notesList[0].text).toBe('Remember the milk');
+  });
+
+  it('ignores an empty legacy notes field and keeps existing notes', () => {
+    const out = normalizeState({
+      ...withPlan(),
+      tasks: { t1: { id: 't1', bucketId: 'b1', notes: '   ', notesList: [{ id: 'n1', text: 'kept' }] } },
+    }, { now: FIXED_NOW });
+    expect(out.tasks.t1.notesList).toHaveLength(1);
+    expect(out.tasks.t1.notesList[0].text).toBe('kept');
+  });
+
+  it('gives generated checklist and note ids that cannot collide with explicit ones', () => {
+    const out = normalizeState({
+      ...withPlan(),
+      tasks: { t1: {
+        id: 't1', bucketId: 'b1',
+        // An explicit id already occupies the slot the generator would pick.
+        checklist: [{ text: 'no id' }, { id: 'check-0', text: 'explicit' }, { text: 'also no id' }],
+        notesList: [{ text: 'no id' }, { id: 'note-0', text: 'explicit' }],
+      } },
+    }, { now: FIXED_NOW });
+    const checkIds = out.tasks.t1.checklist.map(c => c.id);
+    const noteIds = out.tasks.t1.notesList.map(n => n.id);
+    expect(new Set(checkIds).size).toBe(checkIds.length);
+    expect(new Set(noteIds).size).toBe(noteIds.length);
   });
 });
 
@@ -388,7 +722,24 @@ describe('normalizeState — nested values', () => {
     expect(m.subject).toBe('');
     expect(m.durationMinutes).toBeGreaterThanOrEqual(1);
     expect(m.attendeeIds).toEqual([]);
-    expect(m.start).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  });
+
+  it('leaves an unusable meeting start as null instead of inventing an appointment', () => {
+    // Defaulting to "today at 09:00" would fabricate a commitment the user
+    // never made. The typed subject and attendees are preserved regardless.
+    const out = normalizeState({
+      ...withPlan(),
+      members: { m1: { id: 'm1', name: 'Alex' } },
+      tasks: { t1: { meeting: { id: 'mtg', subject: 'Kickoff', attendeeIds: ['m1'], start: 'garbage' } } },
+    });
+    expect(out.tasks.t1.meeting.start).toBeNull();
+    expect(out.tasks.t1.meeting.subject).toBe('Kickoff');
+    expect(out.tasks.t1.meeting.attendeeIds).toEqual(['m1']);
+  });
+
+  it('keeps a usable meeting start untouched', () => {
+    const m = normalizeState({ ...withPlan(), tasks: { t1: { meeting: { start: '2026-03-01T14:30' } } } }).tasks.t1.meeting;
+    expect(m.start).toBe('2026-03-01T14:30');
   });
 });
 
@@ -476,7 +827,14 @@ describe('migrate — malformed backups at every supported version', () => {
     expect(out.tasks.t1.meeting).toBeNull();
   });
 
-  it('leaves SCHEMA_VERSION at 4 — stricter repair is not a schema change', () => {
-    expect(SCHEMA_VERSION).toBe(4);
+  it('is at SCHEMA_VERSION 5 — the recovery marker and nullable meeting start are real schema changes', () => {
+    expect(SCHEMA_VERSION).toBe(5);
+  });
+
+  it('carries a v4 backup forward to 5 without altering user data', () => {
+    const state = { ...withPlan(), tasks: { t1: { id: 't1', bucketId: 'b1', title: 'Kept' } } };
+    const out = migrate({ version: 4, state });
+    expect(out.tasks.t1.title).toBe('Kept');
+    expect(out.plans.p1.name).toBe('Plan');
   });
 });

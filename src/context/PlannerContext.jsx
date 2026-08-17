@@ -10,7 +10,15 @@ export { normalizeState };
 
 const PlannerContext = createContext(null);
 const STORAGE_KEY = 'planner_v1';
-export const SCHEMA_VERSION = 4;
+// v5 changed the canonical shape in two ways, both of which a v4 reader would
+// mishandle rather than merely ignore — which is why this is a version bump and
+// not a silent tightening:
+//   • plans/buckets may carry `recovered: true`, marking a container the
+//     normalizer generated. Without it, a v4 reader can't tell a generated
+//     container from a user's own plan and would create duplicates.
+//   • `meeting.start` is now nullable, representing a meeting whose date could
+//     not be recovered. A v4 reader assumes a start exists.
+export const SCHEMA_VERSION = 5;
 
 export function validateState(obj) {
   if (!obj || typeof obj !== 'object') return false;
@@ -31,7 +39,7 @@ const taskEntries = (state) => (isRecord(state.tasks) ? Object.entries(state.tas
 // Forward-migrate a stored wrapper to the current schema. Returns the inner
 // state at SCHEMA_VERSION, or null if it can't be migrated. Exported so file
 // imports (workspace backups) get the same upgrade path as localStorage loads.
-export function migrate(wrapper) {
+export function migrate(wrapper, { now } = {}) {
   // Callers include the file-import path, which passes straight in from
   // JSON.parse — so a hand-edited backup must come back as null, never throw.
   if (!wrapper || typeof wrapper !== 'object') return null;
@@ -68,9 +76,19 @@ export function migrate(wrapper) {
     state = { ...state, tasks };
     version = 4;
   }
+  if (version === 4) {
+    // v4 → v5 needs no data transformation, and that is a deliberate statement
+    // rather than an oversight: no v4 workspace can contain a generated
+    // recovery container (that code never shipped), and every v4 meeting was
+    // written with a start. The bump exists so a v4 reader REJECTS a v5 file
+    // instead of silently mishandling a `recovered` container or a null start.
+    version = 5;
+  }
   // Every entry point that trusts stored data goes through here (localStorage
   // load and workspace file import), so this is the one place to repair it.
-  return version === SCHEMA_VERSION ? normalizeState(state) : null;
+  // `now` is threaded from the load/import boundary so one repair uses a single
+  // reference instant and the result is reproducible.
+  return version === SCHEMA_VERSION ? normalizeState(state, { now }) : null;
 }
 
 // If stored data exists but can't be used (corrupt JSON, unknown newer version,
@@ -88,7 +106,9 @@ function load() {
     if (!raw) return null;
     const wrapper = JSON.parse(raw);
     if (!wrapper || typeof wrapper.version !== 'number') { backupUnreadable(raw); return null; }
-    const state = migrate(wrapper);
+    // One reference instant for the whole repair — this is the load boundary
+    // that makes normalization reproducible instead of clock-dependent.
+    const state = migrate(wrapper, { now: new Date().toISOString() });
     if (!state || !validateState(state)) { backupUnreadable(raw); return null; }
     return state;
   } catch {
