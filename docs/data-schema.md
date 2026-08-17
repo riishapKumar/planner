@@ -187,7 +187,7 @@ throws** — the file-import path passes straight in from `JSON.parse`.
 | 1 | 2 | adds the `priorities` slice (defaults; existing `task.priority` keys already match) |
 | 2 | 3 | adds `task.meeting`, defaulting to `null` |
 | 3 | 4 | `task.assigneeId` → `task.assigneeIds[]`; filters renamed to match |
-| 4 | 5 | no data change — see below |
+| 4 | 5 | strips `recovered` from plans and buckets — see below |
 
 Guarantees:
 
@@ -202,9 +202,14 @@ Guarantees:
 
 ### Why v5 exists, and why it moves no data
 
-The v4 → v5 step is an identity transform, deliberately. No v4 workspace can
-contain a generated recovery container (that code never shipped), and every v4
-meeting was written with a start. What changed is the **contract**:
+The v4 → v5 step does one thing: it **strips `recovered` from every incoming plan
+and bucket**. That property had no canonical meaning before v5, so a v4 record
+carrying it is an unknown field, not a claim to be a system container — without
+this, a hand-edited user plan would be adopted as the recovery container and have
+orphan tasks filed into it.
+
+Nothing else moves. Every v4 meeting was written with a start, so none need
+repair. What otherwise changed is the **contract**:
 
 - plans and buckets may carry `recovered: true`
 - `meeting.start` is now nullable
@@ -226,9 +231,13 @@ never mutates its input.
 
 `now` is an ISO reference instant used for every generated timestamp. The load
 and file-import boundaries each supply one, so a single repair uses one
-consistent instant and the result is reproducible. The documented fallback when
-it is omitted is the current clock, which makes that call clock-dependent —
-supply `now` whenever the result has to be comparable.
+consistent instant and the result is reproducible.
+
+When `now` is missing or unusable the fixed sentinel `FALLBACK_NOW`
+(`1970-01-01T00:00:00.000Z`) is used — **never the current clock**. Reading the
+clock there would make identical input produce different output run to run.
+Production never sees the sentinel; a 1970 timestamp on a repaired record is a
+conspicuous signal that some boundary forgot to pass one.
 
 The governing principle is **repair, don't reject**. Rejecting a damaged backup
 drops the user to seed data and costs them everything; repairing costs them
@@ -287,6 +296,43 @@ Containers are created **only when something needs them**, so a healthy workspac
 never grows a stray plan. A second normalization finds no orphans (everything was
 placed on the first pass) and reuses any existing container, which is what keeps
 the operation idempotent.
+
+#### The plan and the bucket are chosen together
+
+They are **one operation, never two independent lookups**. The recovery bucket
+always lives inside the selected recovery plan, and an orphan task takes its
+`planId` from the bucket it actually lands in. Selecting them separately allowed a
+damaged file to produce a task whose plan disagreed with its bucket — which the
+next normalization then silently changed.
+
+Selection rules, in order:
+
+1. **Plan:** the lowest-sorted marked plan that is **not archived**. A newly
+   recovered task has to be reachable, and a plan the user archived stays
+   archived — so if every marked plan is archived, a fresh active one is created.
+2. **Bucket:** the lowest-sorted marked bucket **whose `planId` is that plan**. A
+   marked bucket pointing at an ordinary or missing plan is not adopted.
+
+#### Consolidation
+
+At most one plan and one bucket keep the marker. Every other marked record is
+**demoted to an ordinary record** — it keeps its name, its tasks and its place;
+nothing is deleted, renamed or moved. A plan that had been quietly claiming to be
+a system container simply stops claiming it.
+
+This covers the malformed cases a hand-edited v5 file can reach: a recovered
+bucket pointing at a user plan or a missing plan, several recovered plans or
+buckets, an archived recovery plan, and a marker present on only one of the two.
+
+#### Invariants after every normalization
+
+- every `bucket.planId` exists
+- every `task.bucketId` exists
+- `task.planId === buckets[task.bucketId].planId`
+- a generated recovery bucket belongs to the selected recovery plan
+- a newly recovered task is reachable through an **active** plan
+- at most one marked plan and one marked bucket
+- repeated normalization is deeply equal
 
 #### What you can do with a recovered task
 

@@ -77,11 +77,21 @@ export function migrate(wrapper, { now } = {}) {
     version = 4;
   }
   if (version === 4) {
-    // v4 → v5 needs no data transformation, and that is a deliberate statement
-    // rather than an oversight: no v4 workspace can contain a generated
-    // recovery container (that code never shipped), and every v4 meeting was
-    // written with a start. The bump exists so a v4 reader REJECTS a v5 file
-    // instead of silently mishandling a `recovered` container or a null start.
+    // `recovered` had no canonical meaning before v5, so a v4 record carrying it
+    // is an unknown property — not a claim to be a system container. Stripping
+    // it here stops a hand-edited (or merely odd) user plan from being adopted
+    // as the recovery container and having orphan tasks filed into it.
+    const strip = (slice) => {
+      if (!isRecord(slice)) return slice;
+      const out = {};
+      for (const [id, r] of Object.entries(slice)) {
+        if (!isRecord(r)) { out[id] = r; continue; }
+        const { recovered: _unknownInV4, ...rest } = r;
+        out[id] = rest;
+      }
+      return out;
+    };
+    state = { ...state, plans: strip(state.plans), buckets: strip(state.buckets) };
     version = 5;
   }
   // Every entry point that trusts stored data goes through here (localStorage

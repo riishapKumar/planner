@@ -23,6 +23,14 @@ export const RECOVERY_PLAN_NAME = 'Recovered items';
 export const RECOVERY_BUCKET_NAME = 'Recovered tasks';
 
 export const VIEWS = ['board', 'gantt', 'schedule', 'mytasks', 'archived'];
+
+// Used when a caller supplies no usable `now`. A FIXED sentinel rather than the
+// current clock, because reading the clock here would make identical input
+// produce different output run to run — the exact property the tests rely on.
+// Production never sees it: both the localStorage load and the file-import path
+// pass a real reference instant. A 1970 timestamp on a repaired record is also
+// conspicuous, which is the right signal that a boundary forgot to supply one.
+export const FALLBACK_NOW = '1970-01-01T00:00:00.000Z';
 const RECURRENCES = [null, 'daily', 'weekly', 'monthly'];
 const COMPLETION_STATUSES = ['all', 'completed', 'incomplete'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -131,44 +139,41 @@ function reserveId(base, taken) {
   return `${base}__${n}`;
 }
 
-// A previously generated container, identified by its marker rather than by its
-// id — the id may have been suffixed to dodge a collision.
-const findGenerated = (map) => Object.keys(map).sort().find(k => map[k].recovered === true) ?? null;
-
-// Generated ids stay unique even when an explicit id already used the same
-// name, so two checklist rows can't share one id.
-function uniqueId(preferred, used) {
-  let candidate = preferred;
-  let n = 2;
-  while (used.has(candidate)) { candidate = `${preferred}-${n}`; n += 1; }
-  used.add(candidate);
-  return candidate;
+// Assign ids across a WHOLE list in one pass, so duplicates among explicit ids
+// are repaired too — not just missing ones. Position-based, therefore
+// deterministic, and stable on a second pass because the ids it produces are
+// already unique.
+function withUniqueIds(items, prefix) {
+  const used = new Set();
+  return items.map((item, i) => {
+    let id = typeof item.id === 'string' && item.id ? item.id : `${prefix}-${i}`;
+    if (used.has(id)) {
+      let n = 2;
+      while (used.has(`${id}-${n}`)) n += 1;
+      id = `${id}-${n}`;
+    }
+    used.add(id);
+    return { ...item, id };
+  });
 }
 
 function normalizeChecklist(v) {
-  const used = new Set();
-  const items = arr(v).filter(isPlainObject);
-  for (const c of items) if (typeof c.id === 'string' && !used.has(c.id)) used.add(c.id);
-  return items.map((c, i) => ({
-    ...c,
-    id: typeof c.id === 'string' && c.id ? c.id : uniqueId(`check-${i}`, used),
-    text: str(c.text, ''),
-    completed: !!c.completed,
-  }));
+  const items = arr(v).filter(isPlainObject).map(c => ({ ...c, text: str(c.text, ''), completed: !!c.completed }));
+  return withUniqueIds(items, 'check');
 }
 
-function normalizeNotes(v, now) {
-  const used = new Set();
-  const items = arr(v).filter(isPlainObject);
-  for (const n of items) if (typeof n.id === 'string' && !used.has(n.id)) used.add(n.id);
-  return items.map((n, i) => ({
+// Takes the already-combined list (legacy free-text note first, if any) so the
+// legacy entry participates in uniqueness instead of being prepended afterwards
+// and colliding with an existing `note-legacy`.
+function normalizeNotes(items, now) {
+  const shaped = items.filter(isPlainObject).map(n => ({
     ...n,
-    id: typeof n.id === 'string' && n.id ? n.id : uniqueId(`note-${i}`, used),
     text: str(n.text, ''),
     authorName: str(n.authorName, 'Unknown'),
     createdAt: timestamp(n.createdAt, now),
     updatedAt: timestamp(n.updatedAt, now),
   }));
+  return withUniqueIds(shaped, 'note');
 }
 
 function normalizeRecurrenceEnd(v) {
@@ -213,12 +218,12 @@ function normalizeMeeting(v, resolveMember, now) {
  *
  * @param state raw persisted state (anything at all — null, a string, an array)
  * @param options.now ISO reference instant used for every generated timestamp.
- *   The load/import boundary supplies one so a repair is reproducible. The
- *   documented fallback is the current clock, which makes the call
- *   non-deterministic — supply `now` when the result must be comparable.
+ *   The load/import boundary supplies one so a repair is reproducible. When it
+ *   is missing or unusable, the fixed `FALLBACK_NOW` sentinel is used — never
+ *   the current clock, so the function is deterministic for every caller.
  */
 export function normalizeState(state, { now: nowOption } = {}) {
-  const now = timestamp(nowOption, new Date().toISOString());
+  const now = timestamp(nowOption, FALLBACK_NOW);
   const src = isPlainObject(state) ? state : {};
 
   // ── Pass one ──────────────────────────────────────────────────────────────
@@ -263,18 +268,36 @@ export function normalizeState(state, { now: nowOption } = {}) {
   if (Object.keys(priorities).length === 0) priorities = defaultPriorities();
   const fallbackPriorityId = Object.values(priorities).sort((a, b) => a.order - b.order)[0].id;
 
-  // Recovery containers are resolved lazily: nothing is created for a healthy
-  // workspace. An existing generated container is reused (found by marker, not
-  // by id), and otherwise an id is derived that cannot collide with a record
-  // the user owns.
+  // Recovery containers are resolved lazily — nothing is created for a healthy
+  // workspace — but the plan and the bucket are chosen as ONE operation: the
+  // bucket is always inside the selected plan, and an orphan task derives its
+  // plan from the bucket it actually lands in. Choosing them independently let
+  // a damaged v5 file produce a task whose plan disagreed with its bucket, which
+  // a second pass then silently changed.
+  //
+  // Consolidation policy (deterministic, data-preserving): at most one plan and
+  // one bucket keep the `recovered` marker. Extra marked records are DEMOTED to
+  // ordinary records — they keep their name, their tasks and their place. None
+  // are deleted or renamed.
   let recoveryPlanId = null;
-  let createdRecoveryPlan = false;
   const getRecoveryPlanId = () => {
     if (recoveryPlanId) return recoveryPlanId;
-    const existing = findGenerated(plans);
-    if (existing) { recoveryPlanId = existing; return recoveryPlanId; }
+    // Prefer an active marked plan: a newly recovered task has to be reachable,
+    // and a plan the user archived should stay archived.
+    const marked = Object.keys(plans).filter(k => plans[k].recovered === true).sort();
+    const active = marked.find(k => !plans[k].archived);
+    if (active) { recoveryPlanId = active; return recoveryPlanId; }
+
     recoveryPlanId = reserveId(RECOVERY_PLAN_BASE, new Set(Object.keys(plans)));
-    createdRecoveryPlan = true;
+    plans[recoveryPlanId] = {
+      id: recoveryPlanId,
+      name: RECOVERY_PLAN_NAME,
+      description: 'Items whose plan or bucket could not be resolved when this workspace was loaded.',
+      color: '#64748b',
+      archived: false,
+      recovered: true,
+      createdAt: now,
+    };
     return recoveryPlanId;
   };
 
@@ -291,13 +314,25 @@ export function normalizeState(state, { now: nowOption } = {}) {
   }
 
   let recoveryBucketId = null;
-  let createdRecoveryBucket = false;
   const getRecoveryBucketId = () => {
     if (recoveryBucketId) return recoveryBucketId;
-    const existing = findGenerated(buckets);
+    const planId = getRecoveryPlanId();
+    // Only a marked bucket that already lives in the selected recovery plan can
+    // serve as the container. One pointing at an ordinary or missing plan is
+    // not adopted — it is left where it is and demoted below.
+    const existing = Object.keys(buckets).sort()
+      .find(k => buckets[k].recovered === true && buckets[k].planId === planId);
     if (existing) { recoveryBucketId = existing; return recoveryBucketId; }
+
     recoveryBucketId = reserveId(RECOVERY_BUCKET_BASE, new Set(Object.keys(buckets)));
-    createdRecoveryBucket = true;
+    buckets[recoveryBucketId] = {
+      id: recoveryBucketId,
+      planId,
+      name: RECOVERY_BUCKET_NAME,
+      color: '#94a3b8',
+      order: 0,
+      recovered: true,
+    };
     return recoveryBucketId;
   };
 
@@ -307,14 +342,11 @@ export function normalizeState(state, { now: nowOption } = {}) {
     // A task lives in a bucket; the bucket decides the plan. Trusting the
     // bucket keeps the two consistent, so a task can't render on one plan's
     // board while counting toward another plan's stats.
-    let bucketId = resolveBucket(t.bucketId);
-    let planId;
-    if (bucketId) {
-      planId = buckets[bucketId].planId;
-    } else {
-      bucketId = getRecoveryBucketId();
-      planId = getRecoveryPlanId();
-    }
+    // The plan ALWAYS comes from the bucket the task actually lands in —
+    // including the recovery bucket, whose planId is guaranteed to be the
+    // selected recovery plan. Never assign the two independently.
+    const bucketId = resolveBucket(t.bucketId) ?? getRecoveryBucketId();
+    const planId = buckets[bucketId].planId;
 
     // Legacy single assignee (v3 and earlier, or a hand-edited file) folds into
     // the list rather than lingering as a second source of truth.
@@ -324,6 +356,10 @@ export function normalizeState(state, { now: nowOption } = {}) {
     const legacyNotes = typeof t.notes === 'string' && t.notes.trim()
       ? [{ id: 'note-legacy', text: t.notes.trim(), authorName: 'Unknown', createdAt: now, updatedAt: now }]
       : [];
+    // Combined BEFORE id assignment so the legacy entry competes for uniqueness
+    // like any other note — prepending it afterwards let it collide with an
+    // existing `note-legacy`.
+    const allNotes = [...legacyNotes, ...arr(t.notesList)];
     const { assigneeId: _a, notes: _n, ...rest } = t;
 
     tasks[id] = {
@@ -339,7 +375,7 @@ export function normalizeState(state, { now: nowOption } = {}) {
       assigneeIds: uniq([...strArr(t.assigneeIds), ...legacyAssignee].map(resolveMember).filter(Boolean)),
       labelIds: uniq(strArr(t.labelIds).map(resolveLabel).filter(Boolean)),
       checklist: normalizeChecklist(t.checklist),
-      notesList: [...legacyNotes, ...normalizeNotes(t.notesList, now)],
+      notesList: normalizeNotes(allNotes, now),
       recurrence: RECURRENCES.includes(t.recurrence) ? t.recurrence ?? null : null,
       recurrenceEnd: normalizeRecurrenceEnd(t.recurrenceEnd),
       recurrenceAnchor: recurrenceAnchor(t.recurrenceAnchor),
@@ -353,27 +389,33 @@ export function normalizeState(state, { now: nowOption } = {}) {
     taskIndex += 1;
   }
 
-  if (createdRecoveryPlan) {
-    plans[recoveryPlanId] = {
-      id: recoveryPlanId,
-      name: RECOVERY_PLAN_NAME,
-      description: 'Items whose plan or bucket could not be resolved when this workspace was loaded.',
-      color: '#64748b',
-      archived: false,
-      recovered: true,
-      createdAt: now,
-    };
-  }
-  if (createdRecoveryBucket) {
-    buckets[recoveryBucketId] = {
-      id: recoveryBucketId,
-      planId: getRecoveryPlanId(),
-      name: RECOVERY_BUCKET_NAME,
-      color: '#94a3b8',
-      order: 0,
-      recovered: true,
-    };
-  }
+  // ── Consolidation ─────────────────────────────────────────────────────────
+  // Exactly one plan and one bucket may carry the marker. Every other marked
+  // record is demoted to an ordinary record — nothing is deleted, renamed or
+  // moved, so a plan the user had been treating as their own simply stops
+  // claiming to be a system container.
+  const keptPlan = recoveryPlanId
+    ?? Object.keys(plans).filter(k => plans[k].recovered === true).sort()
+      .find(k => !plans[k].archived)
+    ?? Object.keys(plans).filter(k => plans[k].recovered === true).sort()[0]
+    ?? null;
+
+  const keptBucket = recoveryBucketId
+    ?? (keptPlan
+      ? Object.keys(buckets).sort().find(k => buckets[k].recovered === true && buckets[k].planId === keptPlan)
+      : null)
+    ?? null;
+
+  const demote = (map, keep) => {
+    for (const key of Object.keys(map)) {
+      if (map[key].recovered === true && key !== keep) {
+        const { recovered: _dropped, ...rest } = map[key];
+        map[key] = rest;
+      }
+    }
+  };
+  demote(plans, keptPlan);
+  demote(buckets, keptBucket);
 
   const f = isPlainObject(src.filters) ? src.filters : {};
 
@@ -400,15 +442,20 @@ export function normalizeState(state, { now: nowOption } = {}) {
     completionStatus: COMPLETION_STATUSES.includes(f.completionStatus) ? f.completionStatus : 'all',
   };
 
-  // An unusable currentPlanId would render an empty app while plans exist. An
-  // ambiguous id resolves to nothing and is NOT guessed at — it just falls
-  // through to this fallback, which prefers a plan the sidebar actually shows.
-  let currentPlanId = resolvePlan(src.currentPlanId);
+  // An unusable currentPlanId would render an empty app while plans exist, and
+  // an ARCHIVED one is just as unusable — the sidebar doesn't list it, so the
+  // app opens on a plan the user can't navigate back to. An ambiguous id
+  // resolves to nothing and is NOT guessed at; it falls through to the same
+  // fallback.
+  const byAge = (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+  const resolvedPlan = resolvePlan(src.currentPlanId);
+  let currentPlanId = resolvedPlan && !plans[resolvedPlan].archived ? resolvedPlan : null;
   if (!currentPlanId) {
-    const byAge = (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
     const active = Object.values(plans).filter(p => !p.archived).sort(byAge);
-    const any = Object.values(plans).sort(byAge);
-    currentPlanId = (active[0] ?? any[0])?.id ?? null;
+    // Only fall back to an archived plan when there is genuinely nothing active,
+    // and prefer the one already selected over an arbitrary other.
+    const archived = resolvedPlan ? [plans[resolvedPlan]] : Object.values(plans).sort(byAge);
+    currentPlanId = (active[0] ?? archived[0])?.id ?? null;
   }
 
   return {
