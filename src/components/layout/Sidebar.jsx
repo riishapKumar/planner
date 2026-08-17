@@ -111,7 +111,10 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
   const [editPlanId, setEditPlanId] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
 
-  const planList = Object.values(plans).filter(p => !p.archived).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // normalizeState guarantees createdAt is a string on load; the fallbacks keep
+  // a sort from being the thing that takes the whole app down regardless.
+  const planList = Object.values(plans).filter(p => !p.archived)
+    .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
   const archivedCount = getArchivedPlans().length + getArchivedTasks().length;
 
   const handleCreate = (name, desc, color) => {
@@ -185,7 +188,8 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
 
       {/* Full sidebar — off-canvas drawer on mobile, static on lg when expanded */}
       <div ref={drawerTrapRef} role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen ? true : undefined} aria-label="Plans navigation" tabIndex={-1}
-        className={`fixed inset-y-0 left-0 z-40 w-64 transform transition-transform duration-200 ease-out motion-reduce:transition-none focus:outline-none
+        data-closed={!mobileOpen}
+        className={`drawer fixed inset-y-0 left-0 z-40 w-64 transform focus:outline-none
         ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
         lg:static lg:z-auto lg:translate-x-0 lg:transition-none ${sidebarCollapsed ? 'lg:hidden' : 'lg:flex'}
         flex flex-col flex-shrink-0 overflow-hidden h-full bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800`}>

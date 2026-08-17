@@ -17,4 +17,8 @@ if (!globalThis.ResizeObserver) {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  // The app deep-links through the URL hash, and jsdom keeps it between tests.
+  // Without this, one test navigating to #/my-tasks silently boots every later
+  // test into that view instead of the board.
+  if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
 });

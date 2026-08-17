@@ -15,7 +15,18 @@ function TaskRow({ task, plan, bucket, onTaskClick }) {
   const todayDue = task.dueDate && !overdue && isToday(parseISO(task.dueDate));
 
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/50 rounded-xl group transition-colors cursor-pointer" onClick={() => onTaskClick(task)}>
+    // A row can't be a <button> because it contains one (the complete toggle),
+    // so it carries button semantics explicitly and answers Enter/Space.
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Open task: ${task.title}`}
+      onClick={() => onTaskClick(task)}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTaskClick(task); }
+      }}
+      className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/50 rounded-xl group transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+    >
       <button onClick={e => {
         e.stopPropagation();
         if (task.completed) {
@@ -59,7 +70,10 @@ function Section({ title, icon, tasks, plans, buckets, onTaskClick, accent = '' 
       <div className={`flex items-center gap-2 px-2 mb-2`}>
         <span className={accent}>{icon}</span>
         <h3 className={`text-sm font-semibold ${accent || 'text-gray-700 dark:text-gray-300'}`}>{title}</h3>
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${accent ? accent + ' bg-current opacity-20' : 'text-gray-500 bg-gray-100 dark:bg-gray-800'}`}>{tasks.length}</span>
+        {/* One style for every section. The accent tints the digits only —
+            `bg-current` previously painted the background the same colour as
+            the text and then faded the whole chip, so the count was invisible. */}
+        <span className={`text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 dark:bg-gray-800 ${accent || 'text-gray-500'}`}>{tasks.length}</span>
       </div>
       <div className="space-y-0.5">
         {tasks.map(t => (

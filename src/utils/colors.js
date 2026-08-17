@@ -1,19 +1,18 @@
-export const PRIORITY_CONFIG = {
-  urgent:    { label: 'Urgent',    bg: 'bg-red-100',    text: 'text-red-700',    border: 'border-red-200',    dot: 'bg-red-500',    bar: '#ef4444' },
-  important: { label: 'Important', bg: 'bg-orange-100', text: 'text-orange-700', border: 'border-orange-200', dot: 'bg-orange-500', bar: '#f97316' },
-  medium:    { label: 'Medium',    bg: 'bg-blue-100',   text: 'text-blue-700',   border: 'border-blue-200',   dot: 'bg-blue-500',   bar: '#3b82f6' },
-  low:       { label: 'Low',       bg: 'bg-gray-100',   text: 'text-gray-600',   border: 'border-gray-200',   dot: 'bg-gray-400',   bar: '#9ca3af' },
-};
-
 // Default priority set, used to seed new workspaces and to migrate v1 data.
 // Keyed by stable ids that match the legacy priority keys so existing tasks
 // (which store `priority: 'medium'` etc.) keep working without migration.
+//
+// Colours are plain hex on purpose: priorities are user-customizable and every
+// surface renders from `priority.color` via PriorityBadge. The old config also
+// carried Tailwind class names (bg-red-100, text-red-700, …) which nothing has
+// read since priorities moved into state — they're gone so they can't be
+// picked back up by mistake.
 export function defaultPriorities() {
   return {
-    urgent:    { id: 'urgent',    name: 'Urgent',    color: PRIORITY_CONFIG.urgent.bar,    order: 0 },
-    important: { id: 'important', name: 'Important', color: PRIORITY_CONFIG.important.bar, order: 1 },
-    medium:    { id: 'medium',    name: 'Medium',    color: PRIORITY_CONFIG.medium.bar,    order: 2 },
-    low:       { id: 'low',       name: 'Low',       color: PRIORITY_CONFIG.low.bar,        order: 3 },
+    urgent:    { id: 'urgent',    name: 'Urgent',    color: '#ef4444', order: 0 },
+    important: { id: 'important', name: 'Important', color: '#f97316', order: 1 },
+    medium:    { id: 'medium',    name: 'Medium',    color: '#3b82f6', order: 2 },
+    low:       { id: 'low',       name: 'Low',       color: '#9ca3af', order: 3 },
   };
 }
 
@@ -50,7 +49,10 @@ export function getMemberColor(index) {
   return MEMBER_COLORS[index % MEMBER_COLORS.length];
 }
 
+// Tolerant of junk because it runs in a render path (PriorityBadge) and colors
+// can arrive from imported data — a bad value should tint wrong, not throw.
 export function hexToRgba(hex, alpha = 1) {
+  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return `rgba(156, 163, 175, ${alpha})`;
   const r = parseInt(hex.slice(1, 3), 16);
   const g = parseInt(hex.slice(3, 5), 16);
   const b = parseInt(hex.slice(5, 7), 16);

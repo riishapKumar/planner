@@ -124,6 +124,70 @@ describe('Task meetings', () => {
   });
 });
 
+// These six mirror an external review's findings. Each is written as a role or
+// accessible-name query on purpose: querying by text is what let the a11y gaps
+// through in the first place.
+describe('Destructive accuracy', () => {
+  it('bucket delete counts ALL tasks, not just the ones a filter leaves visible', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Backlog holds 2 tasks, neither overdue, so the preset hides both.
+    await user.click(screen.getByRole('button', { name: /^filter/i }));
+    await user.click(await screen.findByRole('button', { name: 'Overdue' }));
+    await user.click(screen.getByRole('button', { name: /bucket actions for backlog/i }));
+    await user.click(await screen.findByRole('button', { name: /^delete bucket$/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    // Both Backlog tasks are future-dated, so Overdue hides both: the old bug
+    // announced "all 0 task(s)" while deletion still took all 2.
+    expect(dialog).toHaveTextContent(/all 2 tasks/i);
+    expect(dialog).toHaveTextContent(/2 hidden by the current filter/i);
+  });
+});
+
+describe('Accessibility', () => {
+  it('names every icon-only control in the default board view', () => {
+    render(<App />);
+    for (const btn of screen.getAllByRole('button')) {
+      const name = btn.getAttribute('aria-label') || btn.textContent.trim() || btn.getAttribute('title');
+      expect(name, `unnamed button: ${btn.outerHTML.slice(0, 110)}`).toBeTruthy();
+    }
+  });
+
+  it('exposes calendar navigation by name', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /^schedule$/i }));
+
+    expect(await screen.findByRole('button', { name: 'Previous month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next month' })).toBeInTheDocument();
+  });
+
+  it('opens a My Tasks row from the keyboard', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /my tasks/i }));
+
+    // The row was a bare <div onClick> — no role, unreachable by keyboard.
+    const row = (await screen.findAllByRole('button', { name: /^open task:/i }))[0];
+    row.focus();
+    expect(row).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('names the checklist toggle and delete controls', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
+
+    expect(await screen.findByRole('button', { name: /mark "audit current auth flow" complete/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /delete checklist item "audit current auth flow"/i })).toBeInTheDocument();
+  });
+});
+
 describe('Quick filters', () => {
   it('Overdue preset shows only overdue incomplete tasks; clearing restores', async () => {
     const user = userEvent.setup();

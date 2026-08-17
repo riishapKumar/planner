@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { bucketByDue, DUE_GROUP_ORDER } from './dueGroups';
+import { bucketByDue } from './dueGroups';
+
+// The order bucketByDue returns its groups in. Previously a DUE_GROUP_ORDER
+// export, but nothing in the app read it — MyTasksView lays the sections out
+// explicitly — so it lived only to be asserted here.
+const GROUP_KEYS = ['overdue', 'today', 'thisWeek', 'later', 'noDate'];
 
 // Fixed reference: June 14, 2026 (local midnight).
 const REF = new Date(2026, 5, 14);
@@ -70,7 +75,7 @@ describe('bucketByDue', () => {
 
   it('returns all five groups as arrays even when empty', () => {
     const g = bucketByDue([], REF);
-    for (const key of DUE_GROUP_ORDER) {
+    for (const key of GROUP_KEYS) {
       expect(Array.isArray(g[key])).toBe(true);
       expect(g[key]).toHaveLength(0);
     }

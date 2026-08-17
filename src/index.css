@@ -59,4 +59,29 @@
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+
+  /* Off-canvas drawer. Translating it off screen leaves its links focusable
+     and announced, so a closed drawer is also made `visibility: hidden` —
+     that drops it from the tab order and the accessibility tree. The
+     visibility flip is delayed until the slide-out finishes so the close
+     animation still plays; opening flips it back immediately. Above `lg` the
+     sidebar is static and always visible, so the rule stops applying. */
+  .drawer {
+    transition: transform 200ms ease-out, visibility 0s linear 0s;
+  }
+  .drawer[data-closed='true'] {
+    visibility: hidden;
+    transition: transform 200ms ease-out, visibility 0s linear 200ms;
+  }
+  @media (min-width: 1024px) {
+    .drawer[data-closed='true'] {
+      visibility: visible;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .drawer,
+    .drawer[data-closed='true'] {
+      transition: none;
+    }
+  }
 }

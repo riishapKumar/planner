@@ -18,7 +18,7 @@ function LabelChip({ label, onRemove }) {
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-white" style={{ backgroundColor: label.color }}>
       {label.name}
       {onRemove && (
-        <button onClick={onRemove} className="hover:opacity-70 ml-0.5"><X size={10} /></button>
+        <button onClick={onRemove} aria-label={`Remove label ${label.name}`} className="hover:opacity-70 ml-0.5"><X size={10} /></button>
       )}
     </span>
   );
@@ -38,7 +38,11 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
 
   return (
     <div className="flex items-center gap-2 py-1 group/item">
-      <button onClick={() => onToggle(!item.completed)} className="flex-shrink-0 text-gray-400 hover:text-blue-600 transition-colors">
+      <button
+        onClick={() => onToggle(!item.completed)}
+        aria-label={`Mark "${item.text}" ${item.completed ? 'incomplete' : 'complete'}`}
+        className="flex-shrink-0 text-gray-400 hover:text-blue-600 transition-colors"
+      >
         {item.completed
           ? <CheckCircle2 size={16} className="text-green-500" />
           : <Circle size={16} className="text-gray-300 hover:text-blue-400" />}
@@ -53,7 +57,7 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
           {item.text}
         </span>
       )}
-      <button onClick={onDelete} className="opacity-0 group-hover/item:opacity-100 text-gray-300 hover:text-red-500 transition-all">
+      <button onClick={onDelete} aria-label={`Delete checklist item "${item.text}"`} className="opacity-0 group-hover/item:opacity-100 text-gray-300 hover:text-red-500 transition-all">
         <X size={13} />
       </button>
     </div>
