@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { format, addDays } from 'date-fns';
-import { reducer, computePlanStats, undoable, migrate } from './PlannerContext';
+import { reducer, computePlanStats, undoable, migrate, normalizeState } from './PlannerContext';
 
 // Minimal known state — tests never touch generateSeedData
 function makeState() {
@@ -748,6 +748,113 @@ describe('BULK_UPDATE_TASKS / BULK_DELETE_TASKS', () => {
 });
 
 // ── Review fixes: migration, ghost filters, recurrence end, bulk complete ──
+
+// A corrupted backup is often the user's only copy, so the contract is:
+// migrate() never throws, and whatever survives is safe for the UI to consume.
+describe('normalizeState — corrupted backups are repaired, not rejected', () => {
+  const bare = () => ({ plans: {}, buckets: {}, tasks: {}, members: {}, labels: {}, priorities: {}, filters: {}, currentView: 'board' });
+
+  describe('never throws on junk input', () => {
+    const junk = [
+      ['null', null],
+      ['undefined', undefined],
+      ['a string', 'nope'],
+      ['a number', 42],
+      ['an array', []],
+      ['null slices', { plans: null, tasks: null, filters: null, priorities: null }],
+      ['array where a map belongs', { plans: [], tasks: [] }],
+      ['a record that is an array', { plans: { p1: [] } }],
+      ['null records', { plans: { p1: null }, tasks: { t1: null } }],
+    ];
+    for (const [label, input] of junk) {
+      it(`survives ${label}`, () => {
+        expect(() => normalizeState(input)).not.toThrow();
+        const out = normalizeState(input);
+        for (const k of ['plans', 'buckets', 'tasks', 'members', 'labels', 'priorities', 'filters']) {
+          expect(out[k], k).toBeTypeOf('object');
+          expect(out[k], k).not.toBeNull();
+        }
+      });
+    }
+
+    it('migrate() returns null instead of throwing on a malformed wrapper', () => {
+      for (const w of [null, undefined, 'x', 42, {}, { version: 4 }, { version: 4, state: null }, { state: {} }]) {
+        expect(() => migrate(w)).not.toThrow();
+        expect(migrate(w)).toBeNull();
+      }
+    });
+  });
+
+  it('rebuilds filters so the board can read them without guards', () => {
+    const out = normalizeState({ ...bare(), filters: { labelIds: null, priorities: 'x', assigneeIds: undefined, completionStatus: 'bogus', search: 5 } });
+    expect(out.filters.labelIds).toEqual([]);
+    expect(out.filters.priorities).toEqual([]);
+    expect(out.filters.assigneeIds).toEqual([]);
+    expect(out.filters.completionStatus).toBe('all');
+    expect(out.filters.search).toBe('');
+  });
+
+  it('keeps null in assigneeIds — it is the Unassigned filter, not junk', () => {
+    expect(normalizeState({ ...bare(), filters: { assigneeIds: [null, 'm1', 7] } }).filters.assigneeIds).toEqual([null, 'm1']);
+  });
+
+  it('recovers a missing id from the map key rather than dropping the record', () => {
+    const out = normalizeState({ ...bare(), tasks: { t1: { title: 'No id' } } });
+    expect(out.tasks.t1).toBeDefined();
+    expect(out.tasks.t1.id).toBe('t1');
+  });
+
+  it('rewrites an id that disagrees with its key so the record stays addressable', () => {
+    // Otherwise it renders via Object.values() but no reducer case can find it.
+    const out = normalizeState({ ...bare(), tasks: { t1: { id: 'WRONG', title: 'Mismatched' } } });
+    expect(out.tasks.t1.id).toBe('t1');
+  });
+
+  it('repairs malformed checklist and note entries, not just the arrays', () => {
+    const out = normalizeState({ ...bare(), tasks: { t1: { id: 't1', title: 'T', checklist: [null, { text: 'a' }, 'junk'], notesList: [{ text: 'n' }] } } });
+    expect(out.tasks.t1.checklist).toHaveLength(1);
+    expect(out.tasks.t1.checklist[0]).toMatchObject({ text: 'a', completed: false });
+    expect(typeof out.tasks.t1.checklist[0].id).toBe('string');
+    expect(out.tasks.t1.notesList[0].authorName).toBe('Unknown');
+  });
+
+  it('drops non-string ids out of labelIds/assigneeIds', () => {
+    const out = normalizeState({ ...bare(), tasks: { t1: { id: 't1', title: 'T', labelIds: ['l1', null, 3], assigneeIds: [undefined, 'm1'] } } });
+    expect(out.tasks.t1.labelIds).toEqual(['l1']);
+    expect(out.tasks.t1.assigneeIds).toEqual(['m1']);
+  });
+
+  it('substitutes the defaults when priorities would be empty', () => {
+    // Every task stores a priority id and the pickers render from this slice.
+    const out = normalizeState({ ...bare(), priorities: {} });
+    expect(Object.keys(out.priorities).length).toBeGreaterThan(0);
+    expect(out.priorities.medium).toBeDefined();
+  });
+
+  it('fills the string fields the UI dereferences', () => {
+    const out = normalizeState({ ...bare(), plans: { p1: { id: 'p1' } }, tasks: { t1: { id: 't1' } } });
+    expect(typeof out.plans.p1.createdAt).toBe('string');   // sidebar sorts on this
+    expect(typeof out.plans.p1.name).toBe('string');
+    expect(typeof out.tasks.t1.title).toBe('string');       // search reads this
+  });
+
+  it('leaves already-complete state untouched', () => {
+    const good = {
+      ...bare(),
+      plans: { p1: { id: 'p1', name: 'Plan', color: '#fff', createdAt: '2026-01-01T00:00:00.000Z' } },
+      tasks: { t1: {
+        id: 't1', planId: 'p1', bucketId: 'b1', title: 'Task', labelIds: ['l1'], assigneeIds: ['m1'],
+        checklist: [{ id: 'c1', text: 'step', completed: true }], notesList: [],
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+      } },
+      priorities: { medium: { id: 'medium', name: 'Medium', color: '#3b82f6', order: 0 } },
+    };
+    const out = normalizeState(good);
+    expect(out.plans).toEqual(good.plans);
+    expect(out.tasks).toEqual(good.tasks);
+    expect(out.priorities).toEqual(good.priorities);
+  });
+});
 
 describe('migrate()', () => {
   it('upgrades a v1 wrapper by adding the priorities slice', () => {

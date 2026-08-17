@@ -25,40 +25,92 @@ export function normalizeState(state) {
   const now = new Date().toISOString();
   const str = (v, fallback) => (typeof v === 'string' ? v : fallback);
   const arr = (v) => (Array.isArray(v) ? v : []);
+  const strArr = (v) => arr(v).filter(x => typeof x === 'string');
+  const src = state && typeof state === 'object' ? state : {};
+
+  // The map KEY is the identity, not `record.id`. A record whose id disagrees
+  // with its key renders through Object.values() but can never be updated or
+  // deleted, because every reducer case looks the entity up by key — so the id
+  // is rewritten to match, and a missing id is recovered from the key rather
+  // than costing the user the record.
   const records = (slice, fix) => {
     const out = {};
-    for (const [key, r] of Object.entries(slice || {})) {
-      if (!r || typeof r !== 'object' || typeof r.id !== 'string') continue;
-      out[key] = fix(r);
+    if (!slice || typeof slice !== 'object') return out;
+    for (const [key, r] of Object.entries(slice)) {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+      out[key] = fix({ ...r, id: key });
     }
     return out;
   };
 
+  const priorities = records(src.priorities, p => ({
+    ...p,
+    name: str(p.name, 'Priority'),
+    color: str(p.color, '#9ca3af'),
+    order: typeof p.order === 'number' ? p.order : 0,
+  }));
+
+  const f = src.filters && typeof src.filters === 'object' ? src.filters : {};
+
   return {
-    ...state,
-    plans: records(state.plans, p => ({
+    ...src,
+    plans: records(src.plans, p => ({
       ...p,
       name: str(p.name, 'Untitled plan'),
       createdAt: str(p.createdAt, now),
     })),
-    buckets: records(state.buckets, b => ({ ...b, name: str(b.name, 'Untitled bucket') })),
-    tasks: records(state.tasks, t => ({
+    buckets: records(src.buckets, b => ({
+      ...b,
+      name: str(b.name, 'Untitled bucket'),
+      order: typeof b.order === 'number' ? b.order : 0,
+    })),
+    tasks: records(src.tasks, t => ({
       ...t,
       title: str(t.title, 'Untitled task'),
-      labelIds: arr(t.labelIds),
-      assigneeIds: arr(t.assigneeIds),
-      checklist: arr(t.checklist),
-      notesList: arr(t.notesList),
+      labelIds: strArr(t.labelIds),
+      assigneeIds: strArr(t.assigneeIds),
+      // Array contents matter too: the checklist renders per item and the
+      // progress helper counts `completed`, so a malformed entry would break
+      // the row it appears in.
+      checklist: arr(t.checklist)
+        .filter(c => c && typeof c === 'object')
+        .map((c, i) => ({ ...c, id: str(c.id, `check-${i}`), text: str(c.text, ''), completed: !!c.completed })),
+      notesList: arr(t.notesList)
+        .filter(n => n && typeof n === 'object')
+        .map((n, i) => ({
+          ...n,
+          id: str(n.id, `note-${i}`),
+          text: str(n.text, ''),
+          authorName: str(n.authorName, 'Unknown'),
+          createdAt: str(n.createdAt, now),
+          updatedAt: str(n.updatedAt, now),
+        })),
       createdAt: str(t.createdAt, now),
       updatedAt: str(t.updatedAt, now),
     })),
-    members: records(state.members, m => ({ ...m, name: str(m.name, 'Unknown member') })),
-    labels: records(state.labels, l => ({ ...l, name: str(l.name, 'Label') })),
-    priorities: records(state.priorities, p => ({
-      ...p,
-      name: str(p.name, 'Priority'),
-      color: str(p.color, '#9ca3af'),
-    })),
+    members: records(src.members, m => ({ ...m, name: str(m.name, 'Unknown member') })),
+    labels: records(src.labels, l => ({ ...l, name: str(l.name, 'Label'), color: str(l.color, '#9ca3af') })),
+    // Every task carries a priority id and the pickers read this slice, so an
+    // empty or unusable one would leave the UI with no priorities at all.
+    priorities: Object.keys(priorities).length ? priorities : defaultPriorities(),
+    // filters is read directly (`f.labelIds.length`) with no guards, so a null
+    // array here crashes the board rather than degrading.
+    filters: {
+      ...EMPTY_FILTERS,
+      ...f,
+      search: str(f.search, ''),
+      priorities: strArr(f.priorities),
+      // `null` is meaningful here — it's the Unassigned filter.
+      assigneeIds: arr(f.assigneeIds).filter(x => x === null || typeof x === 'string'),
+      labelIds: strArr(f.labelIds),
+      dueDateStart: str(f.dueDateStart, null),
+      dueDateEnd: str(f.dueDateEnd, null),
+      completionStatus: ['all', 'completed', 'incomplete'].includes(f.completionStatus) ? f.completionStatus : 'all',
+    },
+    currentView: str(src.currentView, 'board'),
+    darkMode: !!src.darkMode,
+    sidebarCollapsed: !!src.sidebarCollapsed,
+    currentPlanId: typeof src.currentPlanId === 'string' ? src.currentPlanId : null,
   };
 }
 
@@ -66,8 +118,12 @@ export function normalizeState(state) {
 // state at SCHEMA_VERSION, or null if it can't be migrated. Exported so file
 // imports (workspace backups) get the same upgrade path as localStorage loads.
 export function migrate(wrapper) {
+  // Callers include the file-import path, which passes straight in from
+  // JSON.parse — so a hand-edited backup must come back as null, never throw.
+  if (!wrapper || typeof wrapper !== 'object') return null;
   let version = wrapper.version;
   let state = wrapper.state;
+  if (typeof version !== 'number' || !state || typeof state !== 'object') return null;
   if (version === 1) {
     // v1 had no `priorities` slice — add the defaults (existing tasks already
     // store priority keys that match the default ids, so nothing else changes).

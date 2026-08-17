@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 
@@ -144,6 +144,23 @@ describe('Destructive accuracy', () => {
     expect(dialog).toHaveTextContent(/all 2 tasks/i);
     expect(dialog).toHaveTextContent(/2 hidden by the current filter/i);
   });
+
+  it('confirms before deleting a label globally from the task drawer', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
+
+    // "Frontend" isn't on this task; its delete removes it from every task.
+    await user.click(await screen.findByRole('button', { name: /delete label "frontend" from all tasks/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: /delete label/i });
+    expect(dialog).toHaveTextContent(/everywhere/i);
+    expect(dialog).toHaveTextContent(/removed from \d+ task/i);
+
+    // Cancelling leaves the label alone — deletion is not immediate.
+    await user.click(within(dialog).getByRole('button', { name: /cancel/i }));
+    expect(await screen.findByRole('button', { name: /^\+ frontend$/i })).toBeInTheDocument();
+  });
 });
 
 describe('Accessibility', () => {
@@ -176,6 +193,34 @@ describe('Accessibility', () => {
     await user.keyboard('{Enter}');
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  // A row with button semantics must not swallow keys aimed at the buttons
+  // inside it. Focusing the parent (as the earlier test did) can't catch this.
+  it('Enter on the My Tasks complete button completes it and does not open the drawer', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /my tasks/i }));
+
+    const toggle = (await screen.findAllByRole('button', { name: /^mark .* complete$/i }))[0];
+    const label = toggle.getAttribute('aria-label');
+    toggle.focus();
+    await user.keyboard('{Enter}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The task flipped, so its toggle now offers the opposite action.
+    expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
+  });
+
+  it('Enter on a board card Select button selects it and does not open the drawer', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    screen.getByRole('button', { name: /^select refactor authentication module$/i }).focus();
+    await user.keyboard('{Enter}');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
   });
 
   it('names the checklist toggle and delete controls', async () => {

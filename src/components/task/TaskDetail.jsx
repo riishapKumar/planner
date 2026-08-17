@@ -70,6 +70,19 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
   );
 }
 
+// Relative timestamps need the current clock by definition. Kept at module
+// scope so the read happens in a plain helper rather than inside a component
+// body, where it would be an impure render.
+function timeAgo(iso) {
+  const diff = Date.now() - new Date(iso).getTime();
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 function NoteEntry({ note, onEdit, onDelete }) {
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState(note.text);
@@ -85,16 +98,6 @@ function NoteEntry({ note, onEdit, onDelete }) {
   };
 
   const cancel = () => { setVal(note.text); setEditing(false); };
-
-  const timeAgo = (iso) => {
-    const diff = Date.now() - new Date(iso).getTime();
-    const m = Math.floor(diff / 60000);
-    if (m < 1) return 'just now';
-    if (m < 60) return `${m}m ago`;
-    const h = Math.floor(m / 60);
-    if (h < 24) return `${h}h ago`;
-    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  };
 
   return (
     <div className="group/note relative rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 overflow-hidden">
@@ -156,6 +159,9 @@ export function TaskDetail({ taskId, onClose, toast }) {
   const { tasks, members, labels: labelMap, plans } = state;
   const task = taskId ? tasks[taskId] : null;
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Deleting a label here removes it from EVERY task, not just this one, so it
+  // gets the same confirmation + usage count as the Labels panel.
+  const [deleteLabelId, setDeleteLabelId] = useState(null);
   const [newCheckText, setNewCheckText] = useState('');
   const [newNote, setNewNote] = useState('');
   const [noteAuthor, setNoteAuthor] = useState('You');
@@ -500,9 +506,10 @@ export function TaskDetail({ taskId, onClose, toast }) {
                         + {label.name}
                       </button>
                       <button
-                        onClick={() => dispatch({ type: 'DELETE_LABEL', payload: label.id })}
-                        className="opacity-0 group-hover/lbl:opacity-100 -ml-0.5 w-4 h-4 flex items-center justify-center rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-300 hover:text-red-500 transition-all"
-                        title="Delete label"
+                        onClick={() => setDeleteLabelId(label.id)}
+                        aria-label={`Delete label "${label.name}" from all tasks`}
+                        className="opacity-100 sm:opacity-0 sm:group-hover/lbl:opacity-100 -ml-0.5 w-4 h-4 flex items-center justify-center rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-300 hover:text-red-500 transition-all"
+                        title="Delete label everywhere"
                       >
                         <X size={9} />
                       </button>
@@ -589,6 +596,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                 <div className="flex items-center gap-2 px-3 py-2 border-t border-gray-100 dark:border-gray-700">
                   {/* Author picker from members */}
                   <select
+                    aria-label="Note author"
                     value={noteAuthor}
                     onChange={e => setNoteAuthor(e.target.value)}
                     className="text-xs text-gray-500 dark:text-gray-400 bg-transparent border-none outline-none cursor-pointer appearance-none pr-1 font-medium"
@@ -623,6 +631,20 @@ export function TaskDetail({ taskId, onClose, toast }) {
         open={deleteOpen} onClose={() => setDeleteOpen(false)}
         onConfirm={() => { dispatch({ type: 'DELETE_TASK', payload: task.id }); toast('Task deleted', 'info'); onClose(); }}
         title="Delete task?" message={`"${task.title}" will be permanently deleted.`}
+      />
+
+      {/* Mirrors the Labels panel: names the blast radius before a global delete. */}
+      <ConfirmDialog
+        open={!!deleteLabelId} onClose={() => setDeleteLabelId(null)}
+        onConfirm={() => {
+          dispatch({ type: 'DELETE_LABEL', payload: deleteLabelId });
+          toast('Label deleted', 'info');
+          setDeleteLabelId(null);
+        }}
+        title="Delete label?"
+        message={deleteLabelId
+          ? `Delete "${labelMap[deleteLabelId]?.name ?? ''}" everywhere? It will be removed from ${Object.values(tasks).filter(t => (t.labelIds || []).includes(deleteLabelId)).length} task(s).`
+          : ''}
       />
     </>
   );

@@ -18,6 +18,22 @@ import { EmptyState } from '../ui/EmptyState';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DatePicker } from '../ui/DatePicker';
 
+// One-click filter presets. Defined at module scope so the clock is read when a
+// preset is CLICKED rather than while the panel renders — reading it during
+// render is impure, and it was also subtly wrong: a panel opened before
+// midnight would apply yesterday's dates when clicked after it.
+const PRESET_BASE = { search: '', priorities: [], assigneeIds: [], labelIds: [], dueDateStart: null, dueDateEnd: null, completionStatus: 'all' };
+const DAY_MS = 864e5;
+
+function buildPresets(topPriorityId) {
+  return [
+    { label: 'Overdue', build: () => ({ ...PRESET_BASE, completionStatus: 'incomplete', dueDateEnd: toISODate(new Date(Date.now() - DAY_MS)) }) },
+    { label: 'Due this week', build: () => ({ ...PRESET_BASE, completionStatus: 'incomplete', dueDateStart: today(), dueDateEnd: toISODate(new Date(Date.now() + 7 * DAY_MS)) }) },
+    { label: 'Unassigned', build: () => ({ ...PRESET_BASE, assigneeIds: [null] }) },
+    ...(topPriorityId ? [{ label: 'High priority', build: () => ({ ...PRESET_BASE, priorities: [topPriorityId] }) }] : []),
+  ];
+}
+
 function FilterPanel({ onClose }) {
   const { state, dispatch, getPriorities } = usePlanner();
   const { filters, members, labels } = state;
@@ -31,16 +47,7 @@ function FilterPanel({ onClose }) {
   const priorityList = getPriorities();
   const labelList = Object.values(labels);
 
-  // One-click filter presets (each replaces the whole filter set).
-  const presetBase = { search: '', priorities: [], assigneeIds: [], labelIds: [], dueDateStart: null, dueDateEnd: null, completionStatus: 'all' };
-  const isoOffset = (ms) => toISODate(new Date(Date.now() + ms));
-  const topPriority = priorityList[0]?.id;
-  const presets = [
-    { label: 'Overdue', filters: { ...presetBase, completionStatus: 'incomplete', dueDateEnd: isoOffset(-864e5) } },
-    { label: 'Due this week', filters: { ...presetBase, completionStatus: 'incomplete', dueDateStart: today(), dueDateEnd: isoOffset(7 * 864e5) } },
-    { label: 'Unassigned', filters: { ...presetBase, assigneeIds: [null] } },
-    ...(topPriority ? [{ label: 'High priority', filters: { ...presetBase, priorities: [topPriority] } }] : []),
-  ];
+  const presets = buildPresets(priorityList[0]?.id);
 
   return (
     <div className="absolute top-10 left-0 z-30 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-4 w-72 animate-fade-in">
@@ -54,7 +61,7 @@ function FilterPanel({ onClose }) {
         <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Quick filters</p>
         <div className="flex flex-wrap gap-1.5">
           {presets.map(p => (
-            <button key={p.label} onClick={() => dispatch({ type: 'SET_FILTER', payload: p.filters })}
+            <button key={p.label} onClick={() => dispatch({ type: 'SET_FILTER', payload: p.build() })}
               className="px-2.5 py-1 rounded-full text-xs font-medium border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:border-blue-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
               {p.label}
             </button>
@@ -466,7 +473,7 @@ export function BoardView({ onTaskClick, toast }) {
           )}
         </div>
 
-        <input ref={planFileRef} type="file" accept=".json" className="hidden" onChange={handleImportPlan} />
+        <input ref={planFileRef} type="file" accept=".json" aria-label="Import plan from file" className="hidden" onChange={handleImportPlan} />
       </div>
 
       {/* Board */}
