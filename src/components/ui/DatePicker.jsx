@@ -84,6 +84,17 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
   // rendered and the grid had NO tab stop — unreachable by keyboard.
   const clampToMonth = (day, view) => setDate(view, Math.min(getDate(day), getDaysInMonth(view)));
 
+  // date-fns setYear(2028-02-29, 2029) returns 2029-03-01: changing the year of
+  // a leap day silently rolls it into March, so the picker jumped a month and
+  // could focus a day the user never navigated to. Move to the 1st first, then
+  // clamp the day to the destination month — which leaves every non-leap date
+  // (including month-ends like 31 March) exactly where it was.
+  const setClampedYear = (date, year) => {
+    const originalDay = getDate(date);
+    const base = setYear(setDate(date, 1), year);
+    return setDate(base, Math.min(originalDay, getDaysInMonth(base)));
+  };
+
   const goToView = (next) => {
     setViewDate(next);
     setFocusedDay(d => clampToMonth(d, next));
@@ -125,7 +136,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
     setMode('days');
   };
   const pickYear = (y) => {
-    const next = setYear(viewDate, y);
+    const next = setClampedYear(viewDate, y);
     setViewDate(next);
     setFocusedDay(d => clampToMonth(d, next));
     setYearPage(Math.floor(y / 12) * 12);
@@ -277,7 +288,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
           {/* ── MONTHS VIEW ────────────────────────── */}
           {mode === 'months' && <>
             <div className="flex items-center justify-between mb-3">
-              <button type="button" onClick={() => { focusTarget.current = 'month'; goToView(setYear(viewDate, curYear - 1)); }}
+              <button type="button" onClick={() => { focusTarget.current = 'month'; goToView(setClampedYear(viewDate, curYear - 1)); }}
                 aria-label={`Previous year, ${curYear - 1}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronLeft size={13} />
@@ -287,7 +298,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
                 className="text-xs font-semibold text-gray-800 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors px-2 py-0.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700">
                 {curYear}
               </button>
-              <button type="button" onClick={() => { focusTarget.current = 'month'; goToView(setYear(viewDate, curYear + 1)); }}
+              <button type="button" onClick={() => { focusTarget.current = 'month'; goToView(setClampedYear(viewDate, curYear + 1)); }}
                 aria-label={`Next year, ${curYear + 1}`}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 transition-colors">
                 <ChevronRight size={13} />
