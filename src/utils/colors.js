@@ -45,6 +45,19 @@ export const LABEL_COLORS = [
   '#ec4899', '#64748b', '#0ea5e9', '#84cc16',
 ];
 
+// Swatches need a name a person can actually hear. "#ef4444" is not a colour to
+// anyone using a screen reader, and it isn't much of one to anyone else either.
+const COLOR_NAMES = {
+  '#ef4444': 'Red', '#f97316': 'Orange', '#eab308': 'Yellow', '#22c55e': 'Green',
+  '#14b8a6': 'Teal', '#3b82f6': 'Blue', '#6366f1': 'Indigo', '#8b5cf6': 'Violet',
+  '#ec4899': 'Pink', '#64748b': 'Slate', '#0ea5e9': 'Sky', '#84cc16': 'Lime',
+};
+
+// Falls back to the hex value for a custom colour that isn't in the palette.
+export function colorName(hex) {
+  return COLOR_NAMES[String(hex).toLowerCase()] ?? hex;
+}
+
 export function getMemberColor(index) {
   return MEMBER_COLORS[index % MEMBER_COLORS.length];
 }

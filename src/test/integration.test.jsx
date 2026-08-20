@@ -36,9 +36,10 @@ describe('Recurring task — complete generates next occurrence', () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole('button', { name: /open task: implement search indexing/i }));
-    // Set Repeat = Weekly via the custom select
-    await user.click(screen.getByRole('button', { name: /does not repeat/i }));
-    await user.click(screen.getByRole('button', { name: /^weekly$/i }));
+    // Set Repeat = Weekly via the custom select. The trigger is a button named
+    // contextually ("Repeat: Does not repeat"); the choices are listbox options.
+    await user.click(screen.getByRole('button', { name: /repeat: does not repeat/i }));
+    await user.click(screen.getByRole('option', { name: /^weekly$/i }));
     // Complete it
     await user.click(screen.getByRole('button', { name: /mark task complete/i }));
     await user.keyboard('{Escape}');

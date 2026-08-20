@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { Plus, Search, X, User, Check } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
@@ -25,9 +25,19 @@ export function MemberPicker({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef(null);
+  const triggerRef = useRef(null);
+  const listboxId = useId();
+  const dialogId = `${listboxId}-dialog`;
+  const listRef = useRef(null);
+  const optionId = (id) => `${listboxId}-opt-${id}`;
   const popoverRef = useOutsideClick(() => setOpen(false), open);
 
-  useEscapeClose(open, () => setOpen(false));
+  const close = ({ restoreFocus = false } = {}) => {
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
+  };
+
+  useEscapeClose(open, () => close({ restoreFocus: true }));
   useEffect(() => { if (open) inputRef.current?.focus(); else setQuery(''); }, [open]);
 
   const all = useMemo(
@@ -37,10 +47,24 @@ export function MemberPicker({
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return all;
-    return all.filter(m => m.name.toLowerCase().includes(q) || (m.email || '').toLowerCase().includes(q));
+    // String() rather than `|| ''`: a non-string email survives the `||` and
+    // then throws on toLowerCase. Normalization keeps that out of stored data,
+    // but a UI primitive shouldn't crash on an unexpected prop either.
+    return all.filter(m => String(m.name ?? '').toLowerCase().includes(q) || String(m.email ?? '').toLowerCase().includes(q));
   }, [all, query]);
 
   useEffect(() => { setActiveIndex(0); }, [query]);
+
+  // aria-activedescendant moves the ACTIVE row without moving DOM focus, so the
+  // browser never scrolls it into view by itself. Without this, arrowing down a
+  // long member list walks off the bottom of the visible area.
+  useEffect(() => {
+    if (!open) return;
+    const active = listRef.current?.querySelector('[data-active="true"]');
+    // Optional-call: jsdom and some embedded webviews lack scrollIntoView, and a
+    // missing scroll must never take the picker down with it.
+    active?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeIndex, query]);
 
   const selected = selectedIds.map(id => members[id]).filter(Boolean);
 
@@ -51,6 +75,8 @@ export function MemberPicker({
   const onKeyDown = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setActiveIndex(i => Math.min(i + 1, matches.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIndex(i => Math.max(i - 1, 0)); }
+    else if (e.key === 'Home') { e.preventDefault(); setActiveIndex(0); }
+    else if (e.key === 'End') { e.preventDefault(); setActiveIndex(Math.max(0, matches.length - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); const m = matches[activeIndex]; if (m) toggle(m.id); }
   };
 
@@ -85,18 +111,32 @@ export function MemberPicker({
           and the click then reopened it, so the trigger could never close it. */}
       <div className="relative" ref={popoverRef}>
         <button
-          onClick={() => setOpen(o => !o)}
+          ref={triggerRef}
+          type="button"
+          onClick={() => (open ? close() : setOpen(true))}
+          // Call sites already give distinct labels ("Assign" vs "Add person"),
+          // so the noun is only needed to disambiguate the remove-chip buttons.
           aria-label={label}
+          aria-haspopup="dialog"
           aria-expanded={open}
+          aria-controls={open ? dialogId : undefined}
           className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border border-dashed border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600 transition-colors"
         >
           <Plus size={12} /> {label}
         </button>
 
         {open && (
-          <div className="absolute z-30 mt-1 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg overflow-hidden">
+          <div
+            id={dialogId}
+            role="dialog"
+            aria-label={label}
+            className="absolute z-30 mt-1 w-60 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg overflow-hidden"
+          >
             <div className="flex items-center gap-2 px-2.5 py-2 border-b border-gray-100 dark:border-gray-700">
               <Search size={13} className="text-gray-400 flex-shrink-0" />
+              {/* Combobox: the input keeps DOM focus and points at the active
+                  result with aria-activedescendant, so arrowing through people
+                  never moves focus out of the field being typed in. */}
               <input
                 ref={inputRef}
                 value={query}
@@ -104,21 +144,35 @@ export function MemberPicker({
                 onKeyDown={onKeyDown}
                 placeholder="Search people"
                 aria-label="Search people"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls={listboxId}
+                aria-autocomplete="list"
+                aria-activedescendant={matches[activeIndex] ? optionId(matches[activeIndex].id) : undefined}
                 className="w-full bg-transparent text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none"
               />
             </div>
-            <div className="max-h-56 overflow-y-auto py-1">
-              {matches.length === 0 && (
-                <p className="px-3 py-2 text-xs text-gray-400">No people match “{query}”.</p>
-              )}
+            {/* An empty result set is announced, not just drawn — otherwise a
+                search that finds nothing is silent for a screen-reader user. */}
+            {matches.length === 0 && (
+              <p role="status" className="px-3 py-2 text-xs text-gray-400">No people match “{query}”.</p>
+            )}
+            <div ref={listRef} id={listboxId} role="listbox" aria-label="People" aria-multiselectable="true" className="max-h-56 overflow-y-auto py-1">
               {matches.map((m, i) => {
                 const isSelected = selectedIds.includes(m.id);
                 return (
-                  <button
+                  // Not focusable and no key handlers by design: the input keeps
+                  // focus and drives this list via aria-activedescendant.
+                  // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+                  <div
                     key={m.id}
+                    id={optionId(m.id)}
+                    role="option"
+                    aria-selected={isSelected}
+                    data-active={i === activeIndex ? 'true' : undefined}
                     onClick={() => toggle(m.id)}
                     onMouseEnter={() => setActiveIndex(i)}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${i === activeIndex ? 'bg-gray-50 dark:bg-gray-700' : ''}`}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left cursor-pointer transition-colors ${i === activeIndex ? 'bg-gray-50 dark:bg-gray-700 ring-2 ring-inset ring-blue-500/40' : ''}`}
                   >
                     <Avatar name={m.name} color={m.color} size="sm" />
                     <span className="flex-1 min-w-0">
@@ -126,7 +180,7 @@ export function MemberPicker({
                       {m.email && <span className="block text-[11px] text-gray-400 truncate">{m.email}</span>}
                     </span>
                     {isSelected && <Check size={14} className="text-blue-600 flex-shrink-0" />}
-                  </button>
+                  </div>
                 );
               })}
             </div>
