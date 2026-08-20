@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { format, isSameDay, isSameMonth, isToday, parseISO } from 'date-fns';
 import { usePlanner } from '../../context/PlannerContext';
 import { getCalendarDays } from '../../utils/dates';
+import { safeColor } from '../../utils/colors';
 import { EmptyState } from '../ui/EmptyState';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
 
@@ -75,8 +76,8 @@ export function ScheduleView({ onTaskClick }) {
                     const c = state.priorities[task.priority]?.color || '#9ca3af';
                     return (
                       <button key={task.id} onClick={() => onTaskClick(task)}
-                        className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate transition-opacity hover:opacity-80 ${task.completed ? 'opacity-50 line-through' : ''}`}
-                        style={{ backgroundColor: c + '20', color: c, border: `1px solid ${c}40` }}>
+                        className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate transition-opacity hover:opacity-80 text-gray-800 dark:text-gray-100 ${task.completed ? 'opacity-50 line-through' : ''}`}
+                        style={{ backgroundColor: safeColor(c) + '20', border: `1px solid ${safeColor(c)}40`, borderLeft: `3px solid ${safeColor(c)}` }}>
                         {task.title}
                       </button>
                     );
@@ -94,7 +95,7 @@ export function ScheduleView({ onTaskClick }) {
         <div className="flex items-center gap-4 mt-4 flex-wrap">
           {getPriorities().map(p => (
             <div key={p.id} className="flex items-center gap-1.5">
-              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: p.color }} />
+              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: safeColor(p.color) }} />
               <span className="text-xs text-gray-500 dark:text-gray-400">{p.name}</span>
             </div>
           ))}

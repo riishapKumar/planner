@@ -6,6 +6,7 @@ import { AvatarStack } from '../ui/AvatarStack';
 import { EmptyState } from '../ui/EmptyState';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
 import { checklistProgress } from '../../utils/helpers';
+import { safeColor } from '../../utils/colors';
 
 const ZOOM_LEVELS = [
   { key: 'week', label: 'Week', pxPerDay: 48 },
@@ -160,7 +161,8 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
         title="Drag to reschedule"
       >
         <div className="h-full absolute left-0 top-0 rounded-full opacity-40" style={{ width: `${pct}%`, backgroundColor: barColor }} />
-        <span className="relative z-10 text-[10px] font-semibold truncate" style={{ color: barColor }}>{task.title}</span>
+        {/* Neutral text: the bar's own accent over its 25% tint fails AA. */}
+        <span className="relative z-10 text-[10px] font-semibold truncate text-gray-800 dark:text-gray-100">{task.title}</span>
       </button>
 
       {tooltip && (
@@ -169,7 +171,12 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
           <p className="font-semibold mb-1">{task.title}</p>
           {task.startDate && <p className="text-gray-500 dark:text-gray-400">Start: {format(parseISO(task.startDate), 'MMM d, yyyy')}</p>}
           {task.dueDate && <p className={overdue ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}>Due: {format(parseISO(task.dueDate), 'MMM d, yyyy')}</p>}
-          {priority && <p className="mt-1 font-medium" style={{ color: pColor }}>{priority.name}</p>}
+          {priority && (
+            <p className="mt-1 font-medium text-gray-800 dark:text-gray-100 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: safeColor(pColor) }} />
+              {priority.name}
+            </p>
+          )}
           {checkTotal > 0 && <p className="text-gray-500 dark:text-gray-400 mt-1">{pct}% complete ({checkDone}/{checkTotal})</p>}
         </div>
       )}

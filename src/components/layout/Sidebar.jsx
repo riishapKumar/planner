@@ -2,7 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { Plus, Trash2, Edit3, ChevronRight, CheckSquare, Palette, Archive, X, Upload } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { generateId } from '../../utils/helpers';
-import { PLAN_COLORS } from '../../utils/colors';
+import { PLAN_COLORS, safeColor, foregroundFor } from '../../utils/colors';
+import { ColorSwatchGroup } from '../ui/ColorSwatchGroup';
 import { validatePlanBundle, transformPlanBundle } from '../../utils/planTransfer';
 import { Modal } from '../ui/Modal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -71,13 +72,7 @@ function CreatePlanModal({ open, onClose, onAdd, onImport, plan, onSave }) {
         </div>
         <div>
           <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Color</p>
-          <div className="flex gap-2 flex-wrap">
-            {PLAN_COLORS.map(c => (
-              <button key={c.value} type="button" onClick={() => setColor(c.value)}
-                className={`w-7 h-7 rounded-full border-2 transition-transform hover:scale-110 ${color === c.value ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'}`}
-                style={{ backgroundColor: c.value }} title={c.name} />
-            ))}
-          </div>
+          <ColorSwatchGroup colors={PLAN_COLORS} value={color} onChange={setColor} label="Plan colour" size="lg" />
         </div>
         <div className="flex gap-3 justify-end pt-2">
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors">Cancel</button>
@@ -170,8 +165,8 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
           </button>
           {planList.map(plan => (
             <button key={plan.id} onClick={() => dispatch({ type: 'SET_CURRENT_PLAN', payload: plan.id })}
-              className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold transition-all hover:scale-110 ${currentPlanId === plan.id ? 'ring-2 ring-offset-2 ring-blue-500' : ''}`}
-              style={{ backgroundColor: plan.color }} title={plan.name}>
+              className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold transition-all hover:scale-110 ${currentPlanId === plan.id ? 'ring-2 ring-offset-2 ring-blue-500' : ''}`}
+              style={{ backgroundColor: safeColor(plan.color), color: foregroundFor(plan.color) }} title={plan.name}>
               {plan.name[0]}
             </button>
           ))}
@@ -234,9 +229,9 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
                 <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: plan.color }} />
                 <span className={`text-sm flex-1 truncate font-medium ${active ? 'text-blue-700 dark:text-blue-400' : 'text-gray-700 dark:text-gray-300'}`}>{plan.name}</span>
                 {stats.overdue > 0 ? (
-                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 text-[10px] font-bold flex items-center justify-center" title={`${stats.overdue} overdue`}>{stats.overdue}</span>
+                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300 text-[10px] font-bold flex items-center justify-center" title={`${stats.overdue} overdue`}>{stats.overdue}</span>
                 ) : stats.dueToday > 0 ? (
-                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[10px] font-bold flex items-center justify-center" title={`${stats.dueToday} due today`}>{stats.dueToday}</span>
+                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-bold flex items-center justify-center" title={`${stats.dueToday} due today`}>{stats.dueToday}</span>
                 ) : null}
                 <div className="flex-shrink-0">
                   <ProgressRing pct={stats.pct} color={plan.color} size={28} />

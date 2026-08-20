@@ -8,7 +8,7 @@ import { Plus, Filter, FilterX, X, LayoutGrid, Download, FilePlus, ArrowDownWide
 import { usePlanner } from '../../context/PlannerContext';
 import { generateId } from '../../utils/helpers';
 import { today, toISODate } from '../../utils/dates';
-import { BUCKET_COLORS, PLAN_COLORS } from '../../utils/colors';
+import { BUCKET_COLORS, PLAN_COLORS, safeColor } from '../../utils/colors';
 import { buildPlanBundle, downloadPlanBundle, validatePlanBundle, transformPlanBundle } from '../../utils/planTransfer';
 import { BucketColumn } from './BucketColumn';
 import { TaskCardOverlay } from './TaskCard';
@@ -77,8 +77,8 @@ function FilterPanel({ onClose }) {
             const sel = filters.priorities?.includes(p.id);
             return (
               <button key={p.id} onClick={() => toggleArr('priorities', p.id)}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${sel ? 'ring-1' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700'}`}
-                style={sel ? { backgroundColor: p.color + '22', color: p.color, borderColor: p.color } : undefined}>
+                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${sel ? 'ring-1 text-gray-800 dark:text-gray-100' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700'}`}
+                style={sel ? { backgroundColor: safeColor(p.color) + '22', borderColor: safeColor(p.color) } : undefined}>
                 {p.name}
               </button>
             );
@@ -113,8 +113,8 @@ function FilterPanel({ onClose }) {
           <div className="flex flex-wrap gap-1.5">
             {labelList.map(l => (
               <button key={l.id} onClick={() => toggleArr('labelIds', l.id)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${filters.labelIds?.includes(l.id) ? 'ring-1 ring-offset-1' : 'opacity-70'}`}
-                style={{ backgroundColor: filters.labelIds?.includes(l.id) ? l.color + '30' : 'transparent', borderColor: l.color, color: l.color }}>
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all text-gray-800 dark:text-gray-100 ${filters.labelIds?.includes(l.id) ? 'ring-1 ring-offset-1' : 'opacity-70'}`}
+                style={{ backgroundColor: filters.labelIds?.includes(l.id) ? safeColor(l.color) + '30' : 'transparent', borderColor: safeColor(l.color) }}>
                 {l.name}
               </button>
             ))}

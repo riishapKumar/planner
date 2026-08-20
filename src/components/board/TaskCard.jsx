@@ -5,6 +5,7 @@ import { usePlanner } from '../../context/PlannerContext';
 import { AvatarStack } from '../ui/AvatarStack';
 import { PriorityBadge } from '../ui/PriorityBadge';
 import { checklistProgress } from '../../utils/helpers';
+import { safeColor, foregroundFor } from '../../utils/colors';
 import { formatDate, isOverdue, isToday, parseISO } from '../../utils/dates';
 
 export function TaskCard({ task, onClick, selected = false, onToggleSelect, selectionActive = false, dragDisabled = false }) {
@@ -69,7 +70,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
         {taskLabels.length > 0 && (
           <div className="flex flex-wrap gap-1 mb-2">
             {taskLabels.map(label => (
-              <span key={label.id} className="px-1.5 py-0.5 rounded text-[10px] font-medium text-white" style={{ backgroundColor: label.color }}>
+              <span key={label.id} className="px-1.5 py-0.5 rounded text-[10px] font-medium" style={{ backgroundColor: safeColor(label.color), color: foregroundFor(label.color) }}>
                 {label.name}
               </span>
             ))}

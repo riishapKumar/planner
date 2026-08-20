@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Check, Edit3, PenLine, Archive, Copy } from 'lucide-react';
+import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Edit3, PenLine, Archive, Copy } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
-import { LABEL_COLORS, colorName } from '../../utils/colors';
+import { LABEL_COLORS, safeColor, foregroundFor } from '../../utils/colors';
 import { formatDateFull } from '../../utils/dates';
 import { generateId, checklistProgress } from '../../utils/helpers';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -11,10 +11,11 @@ import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { MeetingSection } from './MeetingSection';
 import { MemberPicker } from '../ui/MemberPicker';
+import { ColorSwatchGroup } from '../ui/ColorSwatchGroup';
 
 function LabelChip({ label, onRemove }) {
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-white" style={{ backgroundColor: label.color }}>
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: safeColor(label.color), color: foregroundFor(label.color) }}>
       {label.name}
       {onRemove && (
         <button onClick={onRemove} aria-label={`Remove label ${label.name}`} className="hover:opacity-70 ml-0.5"><X size={10} /></button>
@@ -325,7 +326,10 @@ export function TaskDetail({ taskId, onClose, toast }) {
             />
             {plan && (
               <p className="text-xs text-gray-400 mt-0.5">
-                in <span className="font-medium" style={{ color: plan.color }}>{plan.name}</span>
+                in <span className="font-medium text-gray-700 dark:text-gray-200 inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: safeColor(plan.color) }} />
+                  {plan.name}
+                </span>
               </p>
             )}
           </div>
@@ -505,7 +509,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                       <button
                         onClick={() => toggleLabel(label.id)}
                         className="px-2 py-0.5 rounded-full text-xs font-medium border border-dashed hover:opacity-100 opacity-60 transition-opacity"
-                        style={{ color: label.color, borderColor: label.color }}
+                        style={{ borderColor: safeColor(label.color) }}
                       >
                         + {label.name}
                       </button>
@@ -535,21 +539,14 @@ export function TaskDetail({ taskId, onClose, toast }) {
                   {/* Named, keyboard-operable swatches. Selection is carried by
                       aria-pressed and a visible check — never by colour alone,
                       which is invisible to anyone who can't distinguish them. */}
-                  <div role="group" aria-label="Label colour" className="flex gap-1">
-                    {LABEL_COLORS.slice(0, 6).map(c => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setNewLabelColor(c)}
-                        aria-label={colorName(c)}
-                        aria-pressed={newLabelColor === c}
-                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${newLabelColor === c ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'}`}
-                        style={{ backgroundColor: c }}
-                      >
-                        {newLabelColor === c && <Check size={11} className="text-white drop-shadow" />}
-                      </button>
-                    ))}
-                  </div>
+                  <ColorSwatchGroup
+                    colors={LABEL_COLORS.slice(0, 6)}
+                    value={newLabelColor}
+                    onChange={setNewLabelColor}
+                    label="Label colour"
+                    size="sm"
+                    className="flex-nowrap"
+                  />
                   <button onClick={handleAddLabel} className="px-2.5 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">Add</button>
                 </div>
               )}
