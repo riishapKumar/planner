@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { contrastRatio } from './colors';
 
-// Phase 0C.2 companion to colors.contrast.test.js. That file covers colours the
+// Phase 0C.1 companion to colors.contrast.test.js. That file covers colours the
 // USER picks (labels, priorities, plans) and proves foregroundFor() always
 // clears AA. This file covers the colours WE hardcode as Tailwind classes,
 // which no runtime helper can rescue.
@@ -11,7 +11,17 @@ import { contrastRatio } from './colors';
 // jsdom applies no stylesheet, so a rendered getComputedStyle would report the
 // browser default rather than the Tailwind token. Instead these tests do the
 // colour maths against Tailwind's published palette and then assert the source
-// still spells the passing token — the same two-part shape used elsewhere here.
+// still spells the passing token.
+//
+// THIS IS NOT A COMPLETE CONTRAST GATE, and must not be described as one. The
+// source guard below matches exact class strings, so a new spelling of the same
+// mistake walks straight past it; it skips any line containing `size={`, so a
+// text node sharing a line with an icon is invisible to it; it reads source
+// rather than rendered output, so it cannot see an ancestor `opacity-*` fading a
+// subtree, a colour arriving from a style prop, or a state that only exists
+// after an interaction. Those gaps are covered by opacityContrast.test.jsx
+// (rendered state) and by the in-browser sweep (real computed colour). All
+// three together still only cover what someone thought to look at.
 
 const AA = 4.5;
 

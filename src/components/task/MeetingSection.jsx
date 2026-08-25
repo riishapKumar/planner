@@ -70,7 +70,7 @@ export function MeetingSection({ task, members, update }) {
         <button
           onClick={() => update({ meeting: null })}
           aria-label="Remove meeting"
-          className="p-1 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+          className="p-1 rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
         >
           <Trash2 size={13} />
         </button>
@@ -167,7 +167,7 @@ export function MeetingSection({ task, members, update }) {
               href={meeting.joinUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+              className="flex-1 flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
             >
               <Video size={14} /> Join {joinLabel}
             </a>

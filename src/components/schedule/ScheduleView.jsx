@@ -76,7 +76,7 @@ export function ScheduleView({ onTaskClick }) {
                     const c = state.priorities[task.priority]?.color || '#9ca3af';
                     return (
                       <button key={task.id} onClick={() => onTaskClick(task)}
-                        className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate transition-opacity hover:opacity-80 text-gray-800 dark:text-gray-100 ${task.completed ? 'opacity-50 line-through' : ''}`}
+                        className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate transition-opacity hover:opacity-80 text-gray-800 dark:text-gray-100 ${task.completed ? 'line-through' : ''}`}
                         style={{ backgroundColor: safeColor(c) + '20', border: `1px solid ${safeColor(c)}40`, borderLeft: `3px solid ${safeColor(c)}` }}>
                         {task.title}
                       </button>

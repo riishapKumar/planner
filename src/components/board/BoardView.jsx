@@ -53,7 +53,7 @@ function FilterPanel({ onClose }) {
     <div className="absolute top-10 left-0 z-30 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-4 w-72 animate-fade-in">
       <div className="flex items-center justify-between mb-4">
         <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">Filters</span>
-        <button onClick={onClose} aria-label="Close filters" className="text-gray-400 hover:text-gray-600"><X size={14} /></button>
+        <button onClick={onClose} aria-label="Close filters" className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
       </div>
 
       {/* Quick filters */}

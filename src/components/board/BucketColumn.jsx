@@ -91,7 +91,7 @@ export function BucketColumn({ bucket, tasks, totalTaskCount = tasks.length, onT
           {...attributes}
           {...listeners}
           aria-label={`Drag to reorder ${bucket.name}`}
-          className="cursor-grab active:cursor-grabbing touch-none -ml-1 p-0.5 rounded text-gray-300 hover:text-gray-500 dark:text-gray-600 dark:hover:text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+          className="cursor-grab active:cursor-grabbing touch-none -ml-1 p-0.5 rounded text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity"
         >
           <GripVertical size={14} />
         </button>
@@ -108,7 +108,7 @@ export function BucketColumn({ bucket, tasks, totalTaskCount = tasks.length, onT
         )}
         <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">{tasks.length}</span>
         <div className="relative">
-          <button onClick={() => setMenuOpen(o => !o)} aria-label={`Bucket actions for ${bucket.name}`} className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600 transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+          <button onClick={() => setMenuOpen(o => !o)} aria-label={`Bucket actions for ${bucket.name}`} className="p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100">
             <MoreHorizontal size={15} />
           </button>
           {menuOpen && (

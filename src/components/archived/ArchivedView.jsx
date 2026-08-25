@@ -59,7 +59,7 @@ export function ArchivedView({ toast }) {
                         <RotateCcw size={13} /> Restore
                       </button>
                       <button onClick={() => setDeletePlan(plan)}
-                        className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors" title="Delete permanently">
+                        className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete permanently">
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -104,7 +104,7 @@ export function ArchivedView({ toast }) {
                           <RotateCcw size={13} /> Restore
                         </button>
                         <button onClick={() => setDeleteTask(task)}
-                          className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors" title="Delete permanently">
+                          className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete permanently">
                           <Trash2 size={14} />
                         </button>
                       </div>

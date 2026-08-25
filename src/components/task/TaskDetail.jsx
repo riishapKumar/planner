@@ -41,11 +41,11 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
       <button
         onClick={() => onToggle(!item.completed)}
         aria-label={`Mark "${item.text}" ${item.completed ? 'incomplete' : 'complete'}`}
-        className="flex-shrink-0 text-gray-400 hover:text-blue-600 transition-colors"
+        className="flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
       >
         {item.completed
-          ? <CheckCircle2 size={16} className="text-green-500" />
-          : <Circle size={16} className="text-gray-300 hover:text-blue-400" />}
+          ? <CheckCircle2 size={16} className="text-green-600 dark:text-green-400" />
+          : <Circle size={16} className="text-gray-500 dark:text-gray-400" />}
       </button>
       {editing ? (
         <input ref={inputRef} value={val} onChange={e => setVal(e.target.value)}
@@ -64,7 +64,7 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
           {item.text}
         </button>
       )}
-      <button onClick={onDelete} aria-label={`Delete checklist item "${item.text}"`} className="opacity-0 group-hover/item:opacity-100 text-gray-300 hover:text-red-500 transition-all">
+      <button onClick={onDelete} aria-label={`Delete checklist item "${item.text}"`} className="opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-all">
         <X size={13} />
       </button>
     </div>
@@ -116,13 +116,13 @@ function NoteEntry({ note, onEdit, onDelete }) {
         )}
         {/* Actions — visible on hover */}
         {!editing && (
-          <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover/note:opacity-100 transition-opacity">
+          <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover/note:opacity-100 focus-within:opacity-100 transition-opacity">
             <button onClick={() => setEditing(true)}
-              className="p-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/30 text-gray-400 hover:text-blue-600 transition-colors" title="Edit note">
+              className="p-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/30 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors" title="Edit note">
               <Edit3 size={12} />
             </button>
             <button onClick={() => onDelete(note.id)}
-              className="p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-gray-400 hover:text-red-500 transition-colors" title="Delete note">
+              className="p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete note">
               <Trash2 size={12} />
             </button>
           </div>
@@ -309,10 +309,10 @@ export function TaskDetail({ taskId, onClose, toast }) {
               dispatch({ type: 'COMPLETE_RECURRING_TASK', payload: { id: task.id, nextId: generateId() } });
               if (task.recurrence) toast('Recurring task completed — next occurrence created', 'success');
             }}
-            className="mt-1 flex-shrink-0 text-gray-300 hover:text-blue-500 transition-colors"
+            className="mt-1 flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
             aria-label={task.completed ? 'Mark task incomplete' : 'Mark task complete'}
           >
-            {task.completed ? <CheckCircle2 size={20} className="text-green-500" /> : <Circle size={20} />}
+            {task.completed ? <CheckCircle2 size={20} className="text-green-600 dark:text-green-400" /> : <Circle size={20} />}
           </button>
           <div className="flex-1 min-w-0">
             <input
@@ -334,16 +334,16 @@ export function TaskDetail({ taskId, onClose, toast }) {
             )}
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
-            <button onClick={duplicateTask} className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-400 hover:text-blue-600 transition-colors" title="Duplicate task" aria-label="Duplicate task">
+            <button onClick={duplicateTask} className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors" title="Duplicate task" aria-label="Duplicate task">
               <Copy size={16} />
             </button>
-            <button onClick={() => { commitDrafts(); dispatch({ type: 'ARCHIVE_TASK', payload: task.id }); toast('Task archived', 'info'); onClose(); }} className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-900/20 text-gray-400 hover:text-amber-600 transition-colors" title="Archive task" aria-label="Archive task">
+            <button onClick={() => { commitDrafts(); dispatch({ type: 'ARCHIVE_TASK', payload: task.id }); toast('Task archived', 'info'); onClose(); }} className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-900/20 text-gray-500 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors" title="Archive task" aria-label="Archive task">
               <Archive size={16} />
             </button>
-            <button onClick={() => setDeleteOpen(true)} className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors" title="Delete task" aria-label="Delete task">
+            <button onClick={() => setDeleteOpen(true)} className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete task" aria-label="Delete task">
               <Trash2 size={16} />
             </button>
-            <button onClick={handleClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close task details">
+            <button onClick={handleClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors" aria-label="Close task details">
               <X size={18} />
             </button>
           </div>
@@ -508,7 +508,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                     <span key={label.id} className="group/lbl inline-flex items-center gap-0.5">
                       <button
                         onClick={() => toggleLabel(label.id)}
-                        className="px-2 py-0.5 rounded-full text-xs font-medium border border-dashed hover:opacity-100 opacity-60 transition-opacity"
+                        className="px-2 py-0.5 rounded-full text-xs font-medium border border-dashed text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                         style={{ borderColor: safeColor(label.color) }}
                       >
                         + {label.name}
@@ -516,7 +516,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                       <button
                         onClick={() => setDeleteLabelId(label.id)}
                         aria-label={`Delete label "${label.name}" from all tasks`}
-                        className="opacity-100 sm:opacity-0 sm:group-hover/lbl:opacity-100 -ml-0.5 w-4 h-4 flex items-center justify-center rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-300 hover:text-red-500 transition-all"
+                        className="opacity-100 sm:opacity-0 sm:group-hover/lbl:opacity-100 sm:focus-visible:opacity-100 -ml-0.5 w-4 h-4 flex items-center justify-center rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-all"
                         title="Delete label everywhere"
                       >
                         <X size={9} />

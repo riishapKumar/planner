@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Calendar, CheckSquare, Square, Video } from 'lucide-react';
+import { Calendar, CheckCircle2, CheckSquare, Square, Video } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { AvatarStack } from '../ui/AvatarStack';
 import { PriorityBadge } from '../ui/PriorityBadge';
@@ -57,13 +57,13 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
         }}
         aria-label={selectionActive ? `Select task: ${task.title}` : `Open task: ${task.title}`}
         className={`overflow-hidden bg-white dark:bg-gray-800 rounded-xl border shadow-sm hover:shadow-md transition-all duration-150 cursor-pointer select-none
-          ${selected ? 'border-blue-500 ring-2 ring-blue-500/40' : task.completed ? 'opacity-60 border-gray-200 dark:border-gray-700' : 'border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-600'}
+          ${selected ? 'border-blue-500 ring-2 ring-blue-500/40' : task.completed ? 'border-gray-200 dark:border-gray-700' : 'border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-600'}
           ${isDragging ? 'shadow-xl rotate-1' : ''}
         `}
       >
 
       {/* Priority accent line — full width; the card's overflow-hidden clips it to the rounded top */}
-      <div className="h-1" style={{ backgroundColor: accent }} />
+      <div className={`h-1 ${task.completed ? 'opacity-40' : ''}`} style={{ backgroundColor: accent }} />
 
       <div className="p-3">
         {/* Labels */}
@@ -78,7 +78,8 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
         )}
 
         {/* Title */}
-        <p className={`text-sm font-medium text-gray-900 dark:text-white leading-snug mb-2 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : ''}`}>
+        <p className={`text-sm font-medium leading-snug mb-2 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400 flex items-start gap-1' : 'text-gray-900 dark:text-white'}`}>
+          {task.completed && <CheckCircle2 size={13} className="mt-0.5 flex-shrink-0 text-green-600 dark:text-green-400" aria-hidden="true" />}
           {task.title}
         </p>
 
@@ -133,7 +134,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); onToggleSelect?.(task.id); }}
         aria-label={selected ? `Deselect ${task.title}` : `Select ${task.title}`}
-        className={`absolute top-1.5 left-1.5 z-20 p-0.5 rounded bg-white/90 dark:bg-gray-800/90 text-gray-400 hover:text-blue-600 transition-opacity ${selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+        className={`absolute top-1.5 left-1.5 z-20 p-0.5 rounded bg-white/90 dark:bg-gray-800/90 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-opacity ${selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
       >
         {selected ? <CheckSquare size={15} className="text-blue-600" /> : <Square size={15} />}
       </button>

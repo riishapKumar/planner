@@ -180,7 +180,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
             type="button"
             onClick={() => onChange(null)}
             aria-label={`Clear ${placeholder.toLowerCase()}`}
-            className="flex-shrink-0 text-gray-300 hover:text-gray-500 dark:hover:text-gray-400 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <X size={12} />
           </button>

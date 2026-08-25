@@ -81,23 +81,23 @@ export function PrioritiesPanel({ open, onClose, toast }) {
             <div key={p.id} className={`flex items-center gap-2 p-2.5 rounded-xl bg-gray-50 dark:bg-gray-800 group ${editingId === p.id ? 'ring-2 ring-blue-500/40' : ''}`}>
               <div className="flex flex-col">
                 <button onClick={() => move(idx, -1)} disabled={idx === 0} aria-label={`Move ${p.name} up`}
-                  className="text-gray-300 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed">
+                  className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed">
                   <ChevronUp size={14} />
                 </button>
                 <button onClick={() => move(idx, 1)} disabled={idx === list.length - 1} aria-label={`Move ${p.name} down`}
-                  className="text-gray-300 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed">
+                  className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed">
                   <ChevronDown size={14} />
                 </button>
               </div>
               <PriorityBadge priority={p} />
               <div className="flex-1" />
-              <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all">
+              <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-all">
                 <button onClick={() => startEdit(p)} aria-label={`Edit ${p.name}`}
-                  className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-400 hover:text-blue-600 transition-colors">
+                  className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors">
                   <Edit3 size={14} />
                 </button>
                 <button onClick={() => setDeleteId(p.id)} disabled={list.length === 1} aria-label={`Delete ${p.name}`}
-                  className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
+                  className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
                   <Trash2 size={14} />
                 </button>
               </div>

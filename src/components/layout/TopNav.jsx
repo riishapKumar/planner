@@ -153,7 +153,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
             className="flex-1 text-sm bg-transparent outline-none text-gray-700 dark:text-gray-300 placeholder-gray-500 dark:placeholder-gray-400 min-w-0"
           />
           {searchDraft && (
-            <button onClick={clearSearch} aria-label="Clear search" className="text-gray-400 hover:text-gray-600">
+            <button onClick={clearSearch} aria-label="Clear search" className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
               <X size={13} />
             </button>
           )}

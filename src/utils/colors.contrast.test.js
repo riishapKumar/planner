@@ -159,7 +159,15 @@ describe('foregroundFor', () => {
   // The claim behind the guarantee: the worst possible case is the luminance
   // where black and white tie, and that tie is ~4.58:1 — above AA. Swept across
   // the colour cube so it holds for imported customs, not just this palette.
-  it('meets AA for every representable colour, not only the palette', () => {
+  // A 17-step stride over each channel: 16 values per channel, 4,096 colours —
+  // a sample of the 24-bit space, not a proof over it. What makes the result
+  // safe to generalise is the arithmetic, not the sample: contrast against
+  // black is (L+0.05)/0.05 and against white is 1.05/(L+0.05), so the two cross
+  // at L = sqrt(0.05 * 1.05) - 0.05 ≈ 0.1792, where both equal ≈ 4.58:1.
+  // foregroundFor() always takes the larger of the pair, so the worst case any
+  // colour can produce is that crossing point — above 4.5:1. The sweep is a
+  // check on the implementation, not on the claim.
+  it('meets AA across a 4,096-colour RGB sample sweep, not only the palette', () => {
     let worst = Infinity;
     let worstColor = null;
     for (let r = 0; r < 256; r += 17) {
@@ -172,6 +180,11 @@ describe('foregroundFor', () => {
       }
     }
     expect(worst, `worst case ${worstColor} = ${worst.toFixed(3)}:1`).toBeGreaterThanOrEqual(AA);
+    // And the observed worst case sits at the analytic crossing point, which is
+    // what licenses generalising from 4,096 samples to the whole space.
+    const tie = 1.05 / Math.sqrt(0.05 * 1.05);
+    expect(tie).toBeGreaterThanOrEqual(AA);
+    expect(worst).toBeLessThan(tie + 0.2);
   });
 
   it.each([null, undefined, '', 'red', '#12345', 42, {}])(

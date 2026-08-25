@@ -28,8 +28,8 @@ function TaskRow({ task, plan, bucket, onTaskClick }) {
         }
       }}
         aria-label={task.completed ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
-        className="flex-shrink-0 text-gray-300 hover:text-blue-500 transition-colors">
-        {task.completed ? <CheckCircle2 size={18} className="text-green-500" /> : <Circle size={18} />}
+        className="flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors">
+        {task.completed ? <CheckCircle2 size={18} className="text-green-600 dark:text-green-400" /> : <Circle size={18} />}
       </button>
       <button
         type="button"

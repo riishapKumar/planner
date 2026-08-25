@@ -156,13 +156,13 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
         {...dragHandlers}
         onMouseEnter={() => setTooltip(true)}
         onMouseLeave={() => setTooltip(false)}
-        className={`absolute h-6 rounded-full flex items-center px-2 gap-1.5 hover:opacity-90 overflow-hidden cursor-grab active:cursor-grabbing touch-none ${task.completed ? 'opacity-50' : ''}`}
+        className={`absolute h-6 rounded-full flex items-center px-2 gap-1.5 hover:opacity-90 overflow-hidden cursor-grab active:cursor-grabbing touch-none`}
         style={{ left, width, backgroundColor: barColor + '25', border: `1.5px solid ${barColor}`, transform: `translateX(${dragDx ?? 0}px)` }}
         title="Drag to reschedule"
       >
         <div className="h-full absolute left-0 top-0 rounded-full opacity-40" style={{ width: `${pct}%`, backgroundColor: barColor }} />
         {/* Neutral text: the bar's own accent over its 25% tint fails AA. */}
-        <span className="relative z-10 text-[10px] font-semibold truncate text-gray-800 dark:text-gray-100">{task.title}</span>
+        <span className={`relative z-10 text-[10px] font-semibold truncate text-gray-800 dark:text-gray-100 ${task.completed ? 'line-through' : ''}`}>{task.title}</span>
       </button>
 
       {tooltip && (

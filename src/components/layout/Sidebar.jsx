@@ -170,11 +170,11 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
               {plan.name[0]}
             </button>
           ))}
-          <button onClick={() => setCreateOpen(true)} className="w-9 h-9 rounded-full border-2 border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-400 hover:border-blue-400 hover:text-blue-500 transition-colors" title="New Plan" aria-label="New plan">
+          <button onClick={() => setCreateOpen(true)} className="w-9 h-9 rounded-full border-2 border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors" title="New Plan" aria-label="New plan">
             <Plus size={16} />
           </button>
           <button onClick={() => dispatch({ type: 'SET_VIEW', payload: 'archived' })}
-            className={`mt-auto w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${currentView === 'archived' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+            className={`mt-auto w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${currentView === 'archived' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
             title={`Archived${archivedCount > 0 ? ` (${archivedCount})` : ''}`} aria-label={`Archived${archivedCount > 0 ? ` (${archivedCount})` : ''}`}>
             <Archive size={16} />
           </button>
@@ -237,14 +237,14 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
                   <ProgressRing pct={stats.pct} color={plan.color} size={28} />
                 </div>
               </button>
-              <div className="absolute right-1 top-1/2 -translate-y-1/2 flex sm:hidden sm:group-hover:flex items-center gap-0.5 bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-100 dark:border-gray-700 px-1">
-                <button onClick={(e) => { e.stopPropagation(); setEditPlanId(plan.id); }} className="p-1 hover:text-blue-600 text-gray-400 rounded transition-colors" title="Edit plan" aria-label={`Edit ${plan.name}`}>
+              <div className="absolute right-1 top-1/2 -translate-y-1/2 flex sm:hidden sm:group-hover:flex sm:group-focus-within:flex items-center gap-0.5 bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-100 dark:border-gray-700 px-1">
+                <button onClick={(e) => { e.stopPropagation(); setEditPlanId(plan.id); }} className="p-1 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 rounded transition-colors" title="Edit plan" aria-label={`Edit ${plan.name}`}>
                   <Edit3 size={12} />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); handleArchive(plan.id); }} className="p-1 hover:text-amber-600 text-gray-400 rounded transition-colors" title="Archive" aria-label={`Archive ${plan.name}`}>
+                <button onClick={(e) => { e.stopPropagation(); handleArchive(plan.id); }} className="p-1 text-gray-500 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 rounded transition-colors" title="Archive" aria-label={`Archive ${plan.name}`}>
                   <Archive size={12} />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); setDeleteId(plan.id); }} className="p-1 hover:text-red-600 text-gray-400 rounded transition-colors" title="Delete" aria-label={`Delete ${plan.name}`}>
+                <button onClick={(e) => { e.stopPropagation(); setDeleteId(plan.id); }} className="p-1 text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 rounded transition-colors" title="Delete" aria-label={`Delete ${plan.name}`}>
                   <Trash2 size={12} />
                 </button>
               </div>
