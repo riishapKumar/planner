@@ -25,7 +25,7 @@ export function ShortcutsHelp({ open, onClose }) {
             </span>
           </div>
         ))}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500 pt-3">Shortcuts are ignored while typing in a field. On Mac, use ⌘ instead of Ctrl.</p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 pt-3">Shortcuts are ignored while typing in a field. On Mac, use ⌘ instead of Ctrl.</p>
       </div>
     </Modal>
   );

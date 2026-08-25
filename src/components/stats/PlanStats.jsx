@@ -69,7 +69,7 @@ export function PlanStats({ open, onClose }) {
             ].map(s => (
               <div key={s.label} className={`${s.bg} rounded-xl p-3 text-center`}>
                 <p className={`text-2xl font-bold ${s.color}`}>{s.value}</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{s.label}</p>
+                <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">{s.label}</p>
               </div>
             ))}
           </div>
@@ -98,7 +98,7 @@ export function PlanStats({ open, onClose }) {
             {byBucket.map(b => (
               <Bar key={b.label} label={b.label} value={b.count} max={maxBucket} color={b.color} count={b.count} />
             ))}
-            {byBucket.length === 0 && <p className="text-sm text-gray-400">No buckets yet</p>}
+            {byBucket.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">No buckets yet</p>}
           </div>
         </div>
 

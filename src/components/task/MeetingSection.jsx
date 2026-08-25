@@ -128,7 +128,7 @@ export function MeetingSection({ task, members, update }) {
               </button>
             )}
             {missing.length > 0 && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-500 mt-1.5">
+              <p className="text-[11px] text-amber-700 dark:text-amber-500 mt-1.5">
                 No email on file for {missing.join(', ')} — they won&apos;t be invited. Add one in Members.
               </p>
             )}
@@ -139,7 +139,7 @@ export function MeetingSection({ task, members, update }) {
             invented one. It stays fully editable, but nothing can be sent or
             exported until a real date is chosen. */}
         {!meeting.start && (
-          <p className="text-[11px] text-amber-600 dark:text-amber-500">
+          <p className="text-[11px] text-amber-700 dark:text-amber-500">
             This meeting has no date yet — pick one to send the invite or add it to a calendar.
           </p>
         )}
@@ -187,12 +187,12 @@ export function MeetingSection({ task, members, update }) {
               className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             {meeting.joinUrl && !joinable && (
-              <p className="text-[11px] text-red-500 mt-1">That doesn&apos;t look like a valid http(s) link.</p>
+              <p className="text-[11px] text-red-700 dark:text-red-400 mt-1">That doesn&apos;t look like a valid http(s) link.</p>
             )}
           </div>
         )}
 
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">
           Opens {provider.label} pre-filled — add the Teams link and send from there, or download the invite for any other calendar. Meetings don&apos;t carry over to the next recurrence.
         </p>
       </div>

@@ -85,7 +85,7 @@ function CreatePlanModal({ open, onClose, onAdd, onImport, plan, onSave }) {
       <div className="px-6 pb-6 -mt-2">
         <div className="flex items-center gap-3 mb-3">
           <div className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
-          <span className="text-[11px] text-gray-400 dark:text-gray-500 uppercase tracking-wider">or</span>
+          <span className="text-[11px] text-gray-500 dark:text-gray-400 uppercase tracking-wider">or</span>
           <div className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
         </div>
         <button type="button" onClick={() => fileRef.current?.click()}
@@ -214,7 +214,7 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
         </button>
 
         <div className="mt-1 px-4 py-1">
-          <span className="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">My Plans</span>
+          <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">My Plans</span>
         </div>
 
         {planList.map(plan => {
@@ -255,8 +255,8 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
         {planList.length === 0 && (
           <div className="px-4 py-8 text-center">
             <Palette size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-            <p className="text-sm text-gray-400 dark:text-gray-500">No plans yet</p>
-            <button onClick={() => setCreateOpen(true)} className="mt-2 text-sm text-blue-600 hover:text-blue-700 font-medium">Create one</button>
+            <p className="text-sm text-gray-500 dark:text-gray-400">No plans yet</p>
+            <button onClick={() => setCreateOpen(true)} className="mt-2 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium">Create one</button>
           </div>
         )}
       </div>

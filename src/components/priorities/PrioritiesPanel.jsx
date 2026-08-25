@@ -104,7 +104,7 @@ export function PrioritiesPanel({ open, onClose, toast }) {
             </div>
           ))}
         </div>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-3">Order here sets the order in pickers and filters. Deleting a priority reassigns its tasks to the first one.</p>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-3">Order here sets the order in pickers and filters. Deleting a priority reassigns its tasks to the first one.</p>
       </div>
       <ConfirmDialog
         open={!!deleteId} onClose={() => setDeleteId(null)} onConfirm={() => handleDelete(deleteId)}

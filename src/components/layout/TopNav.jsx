@@ -150,7 +150,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
             onBlur={() => setSearchFocused(false)}
             placeholder="Search tasks… (⌘K for commands)"
             aria-label="Search tasks"
-            className="flex-1 text-sm bg-transparent outline-none text-gray-700 dark:text-gray-300 placeholder-gray-400 min-w-0"
+            className="flex-1 text-sm bg-transparent outline-none text-gray-700 dark:text-gray-300 placeholder-gray-500 dark:placeholder-gray-400 min-w-0"
           />
           {searchDraft && (
             <button onClick={clearSearch} aria-label="Clear search" className="text-gray-400 hover:text-gray-600">
@@ -226,7 +226,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
                 )}
                 <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
               </div>
-              <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Workspace</p>
+              <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Workspace</p>
               <button onClick={handleExport} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <Download size={14} className="text-gray-400" /> Export workspace
               </button>

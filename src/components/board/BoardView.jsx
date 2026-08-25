@@ -145,7 +145,7 @@ function FilterPanel({ onClose }) {
       </div>
 
       <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
-        <button onClick={() => { dispatch({ type: 'CLEAR_FILTERS' }); onClose(); }} className="w-full text-center text-sm text-red-500 hover:text-red-700 font-medium py-1 transition-colors">
+        <button onClick={() => { dispatch({ type: 'CLEAR_FILTERS' }); onClose(); }} className="w-full text-center text-sm text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 font-medium py-1 transition-colors">
           Clear all filters
         </button>
       </div>
@@ -443,7 +443,7 @@ export function BoardView({ onTaskClick, toast }) {
                 <button aria-label={`Remove ${state.filters.completionStatus} filter`} onClick={() => dispatch({ type: 'SET_FILTER', payload: { completionStatus: 'all' } })}><X size={10} /></button>
               </span>
             )}
-            <button onClick={() => dispatch({ type: 'CLEAR_FILTERS' })} className="text-xs text-gray-400 hover:text-red-500 transition-colors">Clear all</button>
+            <button onClick={() => dispatch({ type: 'CLEAR_FILTERS' })} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors">Clear all</button>
           </div>
         )}
 
@@ -475,7 +475,7 @@ export function BoardView({ onTaskClick, toast }) {
             <>
               <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
               <div className="absolute right-0 top-10 z-20 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 py-1 min-w-48 animate-fade-in">
-                <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Sort by</p>
+                <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Sort by</p>
                 {[['manual', 'Manual order'], ['priority', 'Priority'], ['dueDate', 'Due date'], ['title', 'Title']].map(([v, l]) => (
                   <button key={v} onClick={() => { setSortBy(v); setBoardMenuOpen(false); }}
                     className={`w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${sortBy === v ? 'text-blue-600 dark:text-blue-400 font-medium' : 'text-gray-700 dark:text-gray-300'}`}>
@@ -540,7 +540,7 @@ export function BoardView({ onTaskClick, toast }) {
 
               {/* Add bucket */}
               <button onClick={handleAddBucket}
-                className="flex-shrink-0 w-72 h-12 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:border-blue-400 hover:text-blue-500 transition-all text-sm font-medium">
+                className="flex-shrink-0 w-72 h-12 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-500 transition-all text-sm font-medium">
                 <Plus size={16} /> Add Bucket
               </button>
             </div>
@@ -559,7 +559,7 @@ export function BoardView({ onTaskClick, toast }) {
             {selectedIds.size} selected
             {hiddenSelected.length > 0 && (
               <span
-                className="ml-1 font-normal text-amber-600 dark:text-amber-500"
+                className="ml-1 font-normal text-amber-700 dark:text-amber-500"
                 title={`Hidden by the current filter: ${hiddenSelected.map(t => t.title).join(', ')}`}
               >
                 {` · ${hiddenSelected.length} hidden`}

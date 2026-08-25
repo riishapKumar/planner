@@ -64,7 +64,7 @@ function TimelineHeader({ days, pxPerDay }) {
       <div className="flex border-b border-gray-200 dark:border-gray-700">
         {days.map((d, i) => (
           <div key={i} style={{ width: pxPerDay, minWidth: pxPerDay }}
-            className={`border-r border-gray-100 dark:border-gray-700/50 text-center text-[10px] py-1 flex-shrink-0 ${isSameDay(d, new Date()) ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>
+            className={`border-r border-gray-100 dark:border-gray-700/50 text-center text-[10px] py-1 flex-shrink-0 ${isSameDay(d, new Date()) ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 font-bold' : 'text-gray-500 dark:text-gray-400'}`}>
             {pxPerDay >= 18 ? format(d, 'd') : (i % 5 === 0 ? format(d, 'd') : '')}
           </div>
         ))}
@@ -170,7 +170,7 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
           style={{ left: left + width / 2, top: 32 }}>
           <p className="font-semibold mb-1">{task.title}</p>
           {task.startDate && <p className="text-gray-500 dark:text-gray-400">Start: {format(parseISO(task.startDate), 'MMM d, yyyy')}</p>}
-          {task.dueDate && <p className={overdue ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}>Due: {format(parseISO(task.dueDate), 'MMM d, yyyy')}</p>}
+          {task.dueDate && <p className={overdue ? 'text-red-700 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}>Due: {format(parseISO(task.dueDate), 'MMM d, yyyy')}</p>}
           {priority && (
             <p className="mt-1 font-medium text-gray-800 dark:text-gray-100 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: safeColor(pColor) }} />
@@ -238,12 +238,12 @@ export function GanttView({ onTaskClick }) {
         <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5">
           {ZOOM_LEVELS.map(z => (
             <button key={z.key} onClick={() => setZoom(z.key)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${zoom === z.key ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400'}`}>
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${zoom === z.key ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-600 dark:text-gray-300'}`}>
               {z.label}
             </button>
           ))}
         </div>
-        <span className="hidden md:inline text-xs text-gray-400">Today: <span className="font-medium text-gray-600 dark:text-gray-300">{format(new Date(), 'MMM d, yyyy')}</span></span>
+        <span className="hidden md:inline text-xs text-gray-500 dark:text-gray-400">Today: <span className="font-medium text-gray-600 dark:text-gray-300">{format(new Date(), 'MMM d, yyyy')}</span></span>
       </div>
 
       {!hasDated ? (
@@ -274,7 +274,7 @@ export function GanttView({ onTaskClick }) {
                   {isCollapsed ? <ChevronRight size={13} className="text-gray-400" /> : <ChevronDown size={13} className="text-gray-400" />}
                   <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: bucket.color }} />
                   <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 truncate">{bucket.name}</span>
-                  <span className="ml-auto text-[10px] text-gray-400">{tasks.length}</span>
+                  <span className="ml-auto text-[10px] text-gray-500 dark:text-gray-400">{tasks.length}</span>
                 </button>
                 {!isCollapsed && tasks.map(task => {
                   const assignees = (task.assigneeIds || []).map(id => state.members[id]).filter(Boolean);
@@ -284,7 +284,7 @@ export function GanttView({ onTaskClick }) {
                       className="w-full flex items-center gap-2 px-3 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-50 dark:border-gray-800 transition-colors text-left"
                       style={{ height: ROW_H }}>
                       <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: priority?.color || '#9ca3af' }} />
-                      <span className={`text-xs truncate flex-1 ${task.completed ? 'line-through text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}>{task.title}</span>
+                      <span className={`text-xs truncate flex-1 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}>{task.title}</span>
                       <AvatarStack members={assignees} size="xs" max={2} />
                     </button>
                   );

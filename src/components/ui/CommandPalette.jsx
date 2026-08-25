@@ -59,13 +59,13 @@ export function CommandPalette({ open, onClose, entries }) {
           <input
             ref={inputRef} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown}
             placeholder="Search commands, plans, tasks…" aria-label="Command palette search"
-            className="flex-1 bg-transparent outline-none text-sm text-gray-900 dark:text-white placeholder-gray-400 min-w-0"
+            className="flex-1 bg-transparent outline-none text-sm text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 min-w-0"
           />
-          <kbd className="hidden sm:block text-[10px] text-gray-400 border border-gray-200 dark:border-gray-600 rounded px-1.5 py-0.5">Esc</kbd>
+          <kbd className="hidden sm:block text-[10px] text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-600 rounded px-1.5 py-0.5">Esc</kbd>
         </div>
         <div ref={listRef} className="max-h-80 overflow-y-auto scrollbar-thin py-1">
           {results.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-gray-400 dark:text-gray-500">No matches</p>
+            <p className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">No matches</p>
           )}
           {results.map((e, i) => (
             <button
@@ -76,7 +76,7 @@ export function CommandPalette({ open, onClose, entries }) {
             >
               {e.icon && <e.icon size={15} className="text-gray-400 flex-shrink-0" />}
               <span className="flex-1 truncate">{e.label}</span>
-              <span className="text-[10px] uppercase tracking-wider text-gray-300 dark:text-gray-500 flex-shrink-0">{e.section}</span>
+              <span className="text-[10px] uppercase tracking-wider text-gray-600 dark:text-gray-400 flex-shrink-0">{e.section}</span>
             </button>
           ))}
         </div>

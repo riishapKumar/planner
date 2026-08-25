@@ -54,7 +54,7 @@ export function ScheduleView({ onTaskClick }) {
         {/* Day headers */}
         <div className="grid grid-cols-7 mb-1">
           {DOW.map(d => (
-            <div key={d} className="text-center text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider py-2">{d}</div>
+            <div key={d} className="text-center text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider py-2">{d}</div>
           ))}
         </div>
 
@@ -67,7 +67,7 @@ export function ScheduleView({ onTaskClick }) {
             return (
               <div key={i} className={`min-h-24 p-2 ${inMonth ? 'bg-white dark:bg-gray-900' : 'bg-gray-50 dark:bg-gray-800/50'}`}>
                 <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold mb-1 ${
-                  todayDay ? 'bg-blue-600 text-white' : inMonth ? 'text-gray-700 dark:text-gray-300' : 'text-gray-300 dark:text-gray-600'
+                  todayDay ? 'bg-blue-600 text-white' : inMonth ? 'text-gray-700 dark:text-gray-300' : 'text-gray-500 dark:text-gray-400'
                 }`}>
                   {format(day, 'd')}
                 </div>
@@ -83,7 +83,7 @@ export function ScheduleView({ onTaskClick }) {
                     );
                   })}
                   {dayTasks.length > 3 && (
-                    <p className="text-[10px] text-gray-400 dark:text-gray-500 px-1">+{dayTasks.length - 3} more</p>
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400 px-1">+{dayTasks.length - 3} more</p>
                   )}
                 </div>
               </div>

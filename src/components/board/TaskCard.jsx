@@ -78,7 +78,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
         )}
 
         {/* Title */}
-        <p className={`text-sm font-medium text-gray-900 dark:text-white leading-snug mb-2 ${task.completed ? 'line-through text-gray-400 dark:text-gray-500' : ''}`}>
+        <p className={`text-sm font-medium text-gray-900 dark:text-white leading-snug mb-2 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : ''}`}>
           {task.title}
         </p>
 
@@ -90,7 +90,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
           {/* Due date */}
           {task.dueDate && (
             <span className={`inline-flex items-center gap-1 text-[11px] font-medium
-              ${overdue ? 'text-red-600 dark:text-red-400' : dueToday ? 'text-orange-500 dark:text-orange-400' : 'text-gray-500 dark:text-gray-400'}`}
+              ${overdue ? 'text-red-600 dark:text-red-400' : dueToday ? 'text-orange-700 dark:text-orange-400' : 'text-gray-500 dark:text-gray-400'}`}
             >
               <Calendar size={10} />
               {overdue ? 'Overdue · ' : dueToday ? 'Today · ' : ''}{formatDate(task.dueDate)}
@@ -106,7 +106,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
 
           {/* Checklist */}
           {checkTotal > 0 && (
-            <span className={`text-[11px] font-medium ${checkDone === checkTotal ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'}`}>
+            <span className={`text-[11px] font-medium ${checkDone === checkTotal ? 'text-green-700 dark:text-green-400' : 'text-gray-500 dark:text-gray-400'}`}>
               ✓ {checkDone}/{checkTotal}
             </span>
           )}
