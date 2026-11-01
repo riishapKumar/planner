@@ -113,3 +113,31 @@ range, a maintained compatible 3.x patch, or a separately validated consumer
 upgrade. Recheck at the next dependency-update review and before Phase 1
 implementation; retain the advisory in the final acceptance limitations until
 resolved. Do not suppress the audit entry or call it a confirmed false positive.
+
+## Executed remediation and final verification
+
+Compatible updates in E were applied exactly through named package targets,
+without `audit fix --force` or cross-major transitive overrides. The fresh
+installation reported nine affected entries (eight moderate, one high), with
+zero production findings.
+
+F upgrades only Vite's declared major line to `^6.4.5` and deduplicates the lock.
+`npm ls` confirms plugin-react 4.7.0, Vitest 4.1.12 and its mocker all use **Vite
+6.4.5**, with esbuild **0.25.12**, PostCSS **8.5.32**, and no old nested Vite 8.
+React 18, Tailwind 3, the React plugin 4 and ESLint 9 remain on their existing
+major lines. A fresh Windows `npm ci` succeeded with servers stopped.
+
+Final results: lint zero warnings; build passed; 843 Vitest tests in 39 files
+passed; Chromium 104 passed / 8 justified skips; WebKit 92 passed / 20 justified
+skips. No unexpected/flaky browser failures. Full-browser BFCache/zoom probes on
+this host use installed Chrome as documented. A separate copied-source Vite
+6.4.5 dev-server smoke verified React Fast Refresh and CSS HMR without document
+reload, preserved a task's unsaved draft, and retained committed edits after a
+real reload; no application source was changed by that probe.
+
+Final `npm audit --omit=dev --json`: **zero** findings. Full audit: **seven
+moderate package entries, zero high/critical**, all inherited from the one
+minimatch advisory under DEP-02. Full audit therefore exits nonzero and is
+reported/tracked rather than suppressed. DEP-01 is remediated by F; DEP-02 stays
+open for upstream confirmation or a compatible patch before Phase 1
+implementation. This is not a claim that the whole dependency tree is audit-clean.
