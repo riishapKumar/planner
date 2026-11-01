@@ -102,7 +102,7 @@ export function MemberPicker({
       ))}
 
       {selected.length === 0 && !allowUnassigned && (
-        <span className="text-xs text-gray-400 dark:text-gray-500">{emptyText}</span>
+        <span className="text-xs text-gray-500 dark:text-gray-400">{emptyText}</span>
       )}
 
       {/* The outside-click ref wraps the trigger AND the popover, matching
@@ -149,13 +149,13 @@ export function MemberPicker({
                 aria-controls={listboxId}
                 aria-autocomplete="list"
                 aria-activedescendant={matches[activeIndex] ? optionId(matches[activeIndex].id) : undefined}
-                className="w-full bg-transparent text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none"
+                className="w-full bg-transparent text-sm text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none"
               />
             </div>
             {/* An empty result set is announced, not just drawn — otherwise a
                 search that finds nothing is silent for a screen-reader user. */}
             {matches.length === 0 && (
-              <p role="status" className="px-3 py-2 text-xs text-gray-400">No people match “{query}”.</p>
+              <p role="status" className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">No people match “{query}”.</p>
             )}
             <div ref={listRef} id={listboxId} role="listbox" aria-label="People" aria-multiselectable="true" className="max-h-56 overflow-y-auto py-1">
               {matches.map((m, i) => {
@@ -177,7 +177,7 @@ export function MemberPicker({
                     <Avatar name={m.name} color={m.color} size="sm" />
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm text-gray-900 dark:text-white truncate">{m.name}</span>
-                      {m.email && <span className="block text-[11px] text-gray-400 truncate">{m.email}</span>}
+                      {m.email && <span className="block text-[11px] text-gray-500 dark:text-gray-300 truncate">{m.email}</span>}
                     </span>
                     {isSelected && <Check size={14} className="text-blue-600 flex-shrink-0" />}
                   </div>

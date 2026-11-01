@@ -8,7 +8,7 @@ import { Plus, Filter, FilterX, X, LayoutGrid, Download, FilePlus, ArrowDownWide
 import { usePlanner } from '../../context/PlannerContext';
 import { generateId } from '../../utils/helpers';
 import { today, toISODate } from '../../utils/dates';
-import { BUCKET_COLORS, PLAN_COLORS } from '../../utils/colors';
+import { BUCKET_COLORS, PLAN_COLORS, safeColor } from '../../utils/colors';
 import { buildPlanBundle, downloadPlanBundle, validatePlanBundle, transformPlanBundle } from '../../utils/planTransfer';
 import { BucketColumn } from './BucketColumn';
 import { TaskCardOverlay } from './TaskCard';
@@ -53,7 +53,7 @@ function FilterPanel({ onClose }) {
     <div className="absolute top-10 left-0 z-30 bg-white dark:bg-gray-900 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-4 w-72 animate-fade-in">
       <div className="flex items-center justify-between mb-4">
         <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">Filters</span>
-        <button onClick={onClose} aria-label="Close filters" className="text-gray-400 hover:text-gray-600"><X size={14} /></button>
+        <button onClick={onClose} aria-label="Close filters" className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
       </div>
 
       {/* Quick filters */}
@@ -77,8 +77,8 @@ function FilterPanel({ onClose }) {
             const sel = filters.priorities?.includes(p.id);
             return (
               <button key={p.id} onClick={() => toggleArr('priorities', p.id)}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${sel ? 'ring-1' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700'}`}
-                style={sel ? { backgroundColor: p.color + '22', color: p.color, borderColor: p.color } : undefined}>
+                className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${sel ? 'ring-1 text-gray-800 dark:text-gray-100' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700'}`}
+                style={sel ? { backgroundColor: safeColor(p.color) + '22', borderColor: safeColor(p.color) } : undefined}>
                 {p.name}
               </button>
             );
@@ -113,8 +113,8 @@ function FilterPanel({ onClose }) {
           <div className="flex flex-wrap gap-1.5">
             {labelList.map(l => (
               <button key={l.id} onClick={() => toggleArr('labelIds', l.id)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${filters.labelIds?.includes(l.id) ? 'ring-1 ring-offset-1' : 'opacity-70'}`}
-                style={{ backgroundColor: filters.labelIds?.includes(l.id) ? l.color + '30' : 'transparent', borderColor: l.color, color: l.color }}>
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all text-gray-800 dark:text-gray-100 ${filters.labelIds?.includes(l.id) ? 'ring-1 ring-offset-1' : 'opacity-70'}`}
+                style={{ backgroundColor: filters.labelIds?.includes(l.id) ? safeColor(l.color) + '30' : 'transparent', borderColor: safeColor(l.color) }}>
                 {l.name}
               </button>
             ))}
@@ -145,7 +145,7 @@ function FilterPanel({ onClose }) {
       </div>
 
       <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
-        <button onClick={() => { dispatch({ type: 'CLEAR_FILTERS' }); onClose(); }} className="w-full text-center text-sm text-red-500 hover:text-red-700 font-medium py-1 transition-colors">
+        <button onClick={() => { dispatch({ type: 'CLEAR_FILTERS' }); onClose(); }} className="w-full text-center text-sm text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 font-medium py-1 transition-colors">
           Clear all filters
         </button>
       </div>
@@ -443,7 +443,7 @@ export function BoardView({ onTaskClick, toast }) {
                 <button aria-label={`Remove ${state.filters.completionStatus} filter`} onClick={() => dispatch({ type: 'SET_FILTER', payload: { completionStatus: 'all' } })}><X size={10} /></button>
               </span>
             )}
-            <button onClick={() => dispatch({ type: 'CLEAR_FILTERS' })} className="text-xs text-gray-400 hover:text-red-500 transition-colors">Clear all</button>
+            <button onClick={() => dispatch({ type: 'CLEAR_FILTERS' })} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors">Clear all</button>
           </div>
         )}
 
@@ -475,7 +475,7 @@ export function BoardView({ onTaskClick, toast }) {
             <>
               <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
               <div className="absolute right-0 top-10 z-20 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 py-1 min-w-48 animate-fade-in">
-                <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Sort by</p>
+                <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Sort by</p>
                 {[['manual', 'Manual order'], ['priority', 'Priority'], ['dueDate', 'Due date'], ['title', 'Title']].map(([v, l]) => (
                   <button key={v} onClick={() => { setSortBy(v); setBoardMenuOpen(false); }}
                     className={`w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${sortBy === v ? 'text-blue-600 dark:text-blue-400 font-medium' : 'text-gray-700 dark:text-gray-300'}`}>
@@ -540,7 +540,7 @@ export function BoardView({ onTaskClick, toast }) {
 
               {/* Add bucket */}
               <button onClick={handleAddBucket}
-                className="flex-shrink-0 w-72 h-12 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:border-blue-400 hover:text-blue-500 transition-all text-sm font-medium">
+                className="flex-shrink-0 w-72 h-12 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-500 transition-all text-sm font-medium">
                 <Plus size={16} /> Add Bucket
               </button>
             </div>
@@ -559,7 +559,7 @@ export function BoardView({ onTaskClick, toast }) {
             {selectedIds.size} selected
             {hiddenSelected.length > 0 && (
               <span
-                className="ml-1 font-normal text-amber-600 dark:text-amber-500"
+                className="ml-1 font-normal text-amber-700 dark:text-amber-500"
                 title={`Hidden by the current filter: ${hiddenSelected.map(t => t.title).join(', ')}`}
               >
                 {` · ${hiddenSelected.length} hidden`}

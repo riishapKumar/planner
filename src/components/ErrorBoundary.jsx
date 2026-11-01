@@ -1,11 +1,13 @@
 import React from 'react';
-
-const STORAGE_KEY = 'planner_v1';
+import { downloadBackup, downloadRawBackup } from '../utils/backup';
+import { readSetting, lastWorkspace } from '../utils/storage';
+import { SCHEMA_VERSION } from '../context/PlannerContext';
+import { resetStoredWorkspace } from '../utils/workspaceLease';
 
 export class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, confirmReset: false, resetMessage: null };
   }
 
   static getDerivedStateFromError(error) {
@@ -34,6 +36,9 @@ export class ErrorBoundary extends React.Component {
             {this.state.error?.message ?? 'An unexpected error occurred.'}
           </p>
           <div className="flex flex-col gap-3">
+            {lastWorkspace() && (
+              <button onClick={() => downloadBackup(lastWorkspace(), SCHEMA_VERSION)} className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl">Export last in-memory workspace</button>
+            )}
             <button
               onClick={() => window.location.reload()}
               className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl transition-colors"
@@ -41,11 +46,33 @@ export class ErrorBoundary extends React.Component {
               Reload
             </button>
             <button
-              onClick={() => { localStorage.removeItem(STORAGE_KEY); window.location.reload(); }}
+              onClick={() => {
+                const raw = readSetting('planner_v1') ?? readSetting('planner_v1_backup_unreadable');
+                if (raw === null) this.setState({ resetMessage: 'Stored data is unavailable. Reload to retry storage access; nothing has been discarded.' });
+                else downloadRawBackup(raw);
+              }}
+              className="w-full py-2.5 px-4 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm font-medium rounded-xl border border-gray-200 dark:border-gray-700"
+            >
+              Export raw stored data
+            </button>
+            <button
+              onClick={() => this.setState({ confirmReset: true })}
               className="w-full py-2.5 px-4 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-red-600 dark:text-red-400 text-sm font-medium rounded-xl border border-gray-200 dark:border-gray-700 transition-colors"
             >
               Reset app data
             </button>
+            {this.state.confirmReset && (
+              <div role="alert" className="text-sm text-gray-700 dark:text-gray-200 border border-red-300 dark:border-red-700 rounded-xl p-3">
+                <p>Reset permanently removes this workspace. Export raw stored data first. Continue?</p>
+                <button onClick={async () => {
+                  const result = await resetStoredWorkspace();
+                  if (result.ok) window.location.reload();
+                  else this.setState({ resetMessage: result.reason, confirmReset: false });
+                }} className="mt-3 mr-4 font-semibold text-red-700 dark:text-red-400 underline">Confirm reset workspace</button>
+                <button onClick={() => this.setState({ confirmReset: false })} className="font-semibold underline">Cancel reset</button>
+              </div>
+            )}
+            {this.state.resetMessage && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{this.state.resetMessage}</p>}
           </div>
         </div>
       </div>

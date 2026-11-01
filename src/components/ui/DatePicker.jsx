@@ -171,7 +171,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
           className="flex items-center gap-2 flex-1 min-w-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
         >
           <Calendar size={13} className="text-gray-400 flex-shrink-0" />
-          <span className={`flex-1 truncate ${selected ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>
+          <span className={`flex-1 truncate ${selected ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'}`}>
             {selected ? format(selected, 'MMM d, yyyy') : placeholder}
           </span>
         </button>
@@ -180,7 +180,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
             type="button"
             onClick={() => onChange(null)}
             aria-label={`Clear ${placeholder.toLowerCase()}`}
-            className="flex-shrink-0 text-gray-300 hover:text-gray-500 dark:hover:text-gray-400 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <X size={12} />
           </button>
@@ -231,7 +231,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
               <div role="row" className="grid grid-cols-7 mb-1">
                 {DOW.map(d => (
                   <div key={d.short} role="columnheader" aria-label={d.full}
-                    className="text-center text-[9px] font-semibold text-gray-400 dark:text-gray-500 py-1">
+                    className="text-center text-[9px] font-semibold text-gray-500 dark:text-gray-400 py-1">
                     {d.short}
                   </div>
                 ))}
@@ -260,7 +260,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
                           ${isSel ? 'bg-blue-600 text-white shadow-sm'
                           : todayDay ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-bold'
                           : inMonth ? 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-                          : 'text-gray-300 dark:text-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                          : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50'
                           }`}
                       >
                         {format(day, 'd')}
@@ -278,7 +278,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }) {
               </button>
               {selected && (
                 <button type="button" onClick={() => { onChange(null); close({ restoreFocus: true }); }}
-                  className="flex-1 text-xs text-center text-gray-500 hover:text-red-500 font-medium py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
+                  className="flex-1 text-xs text-center text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 font-medium py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors">
                   Clear
                 </button>
               )}

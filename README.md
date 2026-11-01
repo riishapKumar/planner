@@ -17,6 +17,41 @@ npm run build    # production build
 npm run preview  # preview the production build
 ```
 
+Use Node 24, matching CI. In a fresh Windows PowerShell where Node is not on
+PATH, prepend `C:\Program Files\nodejs` to `$env:PATH`. Stop development and
+preview servers before `npm ci` on Windows to avoid locked dependency files.
+
+## Local data and supported behavior
+
+One tab owns editing for the workspace on this origin through an exclusive Web
+Lock. Additional tabs show an explicit read-only notice and can export a backup;
+they refresh from saved data and automatically load the latest workspace before
+editing becomes available. Their workspace navigation and preferences remain
+frozen too: this is an accepted Phase 0 trade-off. Separating personal UI state
+from shared content belongs to the later SaaS architecture.
+
+Deploy over trusted HTTPS; localhost remains suitable for development. A phone
+opening a computer's plain-HTTP LAN address does not receive the localhost
+exception and stays read-only when Web Locks are unavailable. The
+[secure-context guide](docs/secure-context.md) explains trusted-HTTPS phone
+testing and device-side API checks. Editing requires working Web Locks.
+Unsupported or denied coordination stays safely read-only. Close/reload every
+pre-upgrade tab once when adopting this version: old code cannot participate in
+the new ownership protocol.
+
+If browser storage fails, a persistent warning offers **Export current
+workspace**, including unsaved in-memory edits. Export before closing/reloading
+the tab or terminating the browser. Unreadable stored bytes remain untouched
+until explicit reset confirmation; raw export is available first. This remains
+a local app with no server, synchronization, account or collaborative merge.
+
+Schedule uses a date-grouped agenda below 768px and the existing month calendar
+above it. Calendar overflow opens the complete day list. Gantt uses a compact,
+collapsible task column on phones and one aligned scrolling timeline. Touch
+scrolls; date changes use the existing editor. Desktop primary-mouse dragging
+still reschedules, and cancelling a drag does not commit it. Task dates remain
+local `yyyy-MM-dd` values. Schedule groups tasks by due date.
+
 ## Testing
 
 The suite mixes pure unit tests (reducer, history, due-date grouping, plan
@@ -31,8 +66,66 @@ npm run test:run   # single run (used by CI)
 Tests run in a `jsdom` environment configured in `vite.config.js`, with global
 setup in `src/test/setup.js`.
 
+## Browser regression tests
+
+```bash
+npx playwright install chromium webkit
+npm run test:e2e          # focused Chromium suite, both themes and desktop/phone
+npm run test:e2e:webkit   # WebKit acceptance
+npm run test:e2e:all      # complete matrix
+```
+
+The runner builds and starts an isolated production preview on
+`http://127.0.0.1:4173`, then stops it. Keep that port free. Each test has fresh
+browser storage, fixed local time in February 2028, and deterministic schema-5
+fixtures; it never uses the developer's real workspace. Worktrees have separate
+`.vite` caches even when sharing dependencies. Browser errors fail tests unless
+explicitly expected by a deliberately induced failure case.
+
+The main journeys run at 1440px and emulated 390px widths in both themes.
+Additional smoke checks cover 320/390/768/1440px and actual desktop browser 200%
+zoom. This is browser/device emulation, not physical-phone testing. Real Tab
+navigation and computed-colour checks complement unit/axe checks; they establish
+only the tested surfaces, not universal accessibility compliance.
+
+BFCache tests require the **full** Chromium browser, not the headless-shell
+delegate, and require an actual cached-document restore. On this Windows host
+the bundled full Chromium failed to spawn; installed Chrome passed. Set
+`$env:BFCACHE_CHANNEL = 'chrome'` and `$env:ZOOM_CHANNEL = 'chrome'` before the
+browser commands here. Linux CI uses
+the bundled full Chromium. True browser-zoom checks use a disposable persistent
+profile; they never change the user's browser profile/settings. Browser-specific
+skips describe their reason; Chromium touch-pan and BFCache checks do not claim
+equivalent WebKit or physical-device input coverage.
+
+Failures retain screenshots and traces in `test-results/`, with a browsable
+`playwright-report/` and machine-readable `test-results/results.json`.
+Use `npx playwright show-report` or `npx playwright show-trace PATH` to inspect
+them. Successful tests also attach computed contrast and lifecycle evidence to
+the reports.
+
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request to `main`: it
-installs dependencies, runs the production build, and runs the full test suite
-(`npm run test:run`). The job fails if the build or any test fails.
+`.github/workflows/ci.yml` runs on pushes and pull requests for `main` and
+`phase-0/**`, so stacked PR heads are checked too. It installs dependencies,
+runs lint with zero warnings, builds, runs Vitest and the focused Chromium
+browser suite, **including real BFCache and desktop browser-zoom tests**, and
+uploads browser failure evidence. WebKit is currently run locally rather than
+by this workflow. Each PR must be checked at its actual pushed SHA; none are
+merged automatically.
+
+The earlier exact-head [CI run 41273652870](https://github.com/riishapKumar/planner/actions/runs/41273652870)
+finished successfully with **107 passed, one flaky, and eight skipped**: the
+light-desktop 200% zoom case failed once before passing on retry. That is not a
+clean first-attempt result. The final integration acceptance record tracks the
+investigation and the replacement exact-head verification.
+
+The [final Phase 0 integration record](docs/phase0-final-integration.md) records
+preserved branches, focused-draft corrections, zoom measurements, verification
+results and known limits. The [earlier acceptance record](docs/phase0-acceptance.md)
+is superseded history. The [dependency review](docs/phase0-dependencies.md) classifies audit
+findings and retains the open development-dependency finding DEP-02. The
+[follow-up ledger](docs/phase0-followups.md) separates accepted product decisions
+from unconfirmed UX concerns. Phase 0 is complete only after the final
+integration PR receives explicit merge approval, is merged, and the resulting
+main baseline passes its required checks.

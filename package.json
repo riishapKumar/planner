@@ -10,7 +10,10 @@
     "test": "vitest",
     "test:run": "vitest run",
     "lint": "eslint . --max-warnings 0",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "test:e2e": "playwright test --project=chromium-*",
+    "test:e2e:webkit": "playwright test --project=webkit-*",
+    "test:e2e:all": "playwright test"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",
@@ -23,6 +26,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.64.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
@@ -35,10 +39,10 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.11.0",
     "jsdom": "^29.1.1",
-    "postcss": "^8.4.47",
+    "postcss": "^8.5.32",
     "tailwindcss": "^3.4.13",
-    "vite": "^5.4.8",
-    "vitest": "^4.1.8",
+    "vite": "^6.4.5",
+    "vitest": "^4.1.12",
     "vitest-axe": "^0.1.0"
   }
 }

@@ -24,8 +24,9 @@ name is historical and does not track it.
 
 A second key, `planner_v1_backup_unreadable`, holds the raw string of any blob
 that could not be loaded (bad JSON, unknown future version, failed validation).
-It is written *before* the seed fallback, so a load failure never silently
-destroys the only copy of someone's data.
+Only the writer may attempt that backup write. The original `planner_v1` value
+stays untouched until the user explicitly confirms a reset; the recovery banner
+offers an exact raw-file export even when the backup-key write fails.
 
 Two unrelated keys support features rather than data: `planner_reminders`
 (on/off) and `planner_reminded_on` (last daily-summary date).
@@ -393,16 +394,91 @@ Reducer invariant: a no-op **must** return the same state reference, because the
 ## localStorage limitations
 
 - **~5 MB per origin**, shared with the backup key. A `QuotaExceededError` is
-  surfaced as a persistent red banner rather than being swallowed — beyond that
-  point edits stay in memory and are lost on reload.
+  surfaced as a persistent accessible banner with an export of the current
+  in-memory workspace. Edits remain in memory; export them before closing or
+  reloading. Storage denial at startup also leaves the app usable in memory,
+  without blindly writing a seed over data that could not be read.
 - **Synchronous and same-origin.** Writes are debounced (300 ms) and flushed on
-  `pagehide` and unmount.
+  `pagehide` and unmount only while the tab holds the exclusive workspace lock.
 - **Per-browser, per-origin.** No sync between devices or profiles; clearing site
   data erases everything. Workspace export/import is the only transport.
 - **Strings only.** Everything round-trips through JSON, so `Date` objects and
   `undefined` do not survive — dates are stored as strings by design.
 - **Not a security boundary.** Any script on the origin can read it; nothing is
   encrypted.
+
+### Single-writer ownership
+
+The current app takes the exclusive Web Lock `planner-workspace-writer-v1` for
+this origin. The first granted tab reloads the latest stored state, clears its
+undo history, and only then enables editing. Tabs waiting for that lock show a
+read-only notice and offer export; workspace controls are inert. Storage events
+can refresh their visible snapshot, but do not grant ownership.
+
+All workspace writes use this ownership boundary: initial seed/repair saves,
+unreadable-data backup writes, debounced saves, pagehide/unmount flushes, imports,
+and confirmed resets. A waiting tab never flushes its old snapshot. The lock is
+released after the owner flushes on pagehide, so another tab may take over.
+A BFCache-restored page reacquires the lock and reloads before edits resume.
+Failed-release snapshots retained by a suspended tab remain available for
+explicit export after restoration; they are never merged into a newer saved
+workspace automatically.
+
+### Focused task text
+
+Task-detail title and description input events synchronously stage a tab-local
+text overlay in the provider. The 300 ms save, export, and lifecycle flush merge
+that overlay into canonical task fields, even while the input retains focus.
+The lifecycle path captures the snapshot before writing or releasing ownership;
+it does not depend on a pagehide React dispatch reaching the committed state.
+
+Blur, Enter, drawer close and navigation commit the text as a grouped undoable
+edit. An overlay stays active until its dispatched values are acknowledged by
+the committed state. Undo/redo, import and deletion settle/invalidate pending
+overlays so old text cannot replay over intentionally replaced content. This
+keeps one history entry per completed text edit rather than per typed character.
+
+Releasing ownership retains a candidate for a still-dirty focused editor, even
+if its last save succeeded. Reacquisition loads the current workspace and compares
+the candidate's touched fields. Read-only storage refreshes and BFCache restoration
+also compare against the latest saved state, so a conflicting copy is exportable
+while another writer remains open. If that reader load is denied or unreadable,
+the retained editor copy is exposed conservatively without replacing the visible
+canonical snapshot or writing anything. Different newer text wins; the previous draft
+remains available as a separate workspace export. Failed saves and same-tab
+conflicts also retain separate recoverable snapshots. No automatic merge occurs.
+An ownership/load epoch resets cached editor text; losing edit permission closes
+the drawer so its inert surface cannot obscure read-only status/export on phones.
+
+The failed-save warning and snapshot export are also available inside the task
+editor. These exports and the error-boundary emergency copy include focused
+draft text. Recovery copies are **tab memory only**: they do not survive a real
+reload, tab destruction or browser/process termination unless exported first.
+Normal working-storage reload/navigation uses the synchronously saved canonical
+fields. No draft journal or new persisted field is introduced; schema remains 5.
+
+If Web Locks are unsupported or inaccessible (including an unsuitable browsing
+context), the app is read-only with export. It does not substitute a non-atomic
+localStorage ownership flag. Use a browser with Web Locks on localhost or HTTPS
+for editing. Close or reload any older pre-ownership app tabs: Web Locks only
+coordinate clients that participate in the same lock protocol.
+
+This policy adds no persisted fields or coordination keys. The wrapper remains
+`{ version: 5, state }`; all v1–v5 migrations and exports remain compatible.
+It provides neither collaborative merging nor cross-device sync.
+
+### Recovery and reset
+
+Unreadable JSON or an unsupported future version does not authorize replacement
+of its original bytes. The owner can export those bytes, then explicitly confirm
+a reset to example data. The general error boundary offers raw stored-data export
+and the current in-memory snapshot including staged task text; its reset independently acquires the
+same exclusive Web Lock, attempts a raw backup before removal, and refuses to
+delete if another writer owns the lock or storage is unavailable.
+
+Reminder preferences and daily notification stamps tolerate unavailable storage.
+The app retains an in-memory daily stamp to avoid repeating reminders when the
+browser cannot persist the stamp.
 
 ---
 

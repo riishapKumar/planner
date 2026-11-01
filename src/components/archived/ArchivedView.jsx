@@ -44,7 +44,7 @@ export function ArchivedView({ toast }) {
                 <div className="flex items-center gap-2 px-2 mb-2">
                   <LayoutDashboard size={15} className="text-gray-400" />
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Plans</h3>
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium text-gray-500 bg-gray-100 dark:bg-gray-800">{archivedPlans.length}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800">{archivedPlans.length}</span>
                 </div>
                 <div className="space-y-2">
                   {archivedPlans.map(plan => (
@@ -52,14 +52,14 @@ export function ArchivedView({ toast }) {
                       <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: plan.color }} />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{plan.name}</p>
-                        <p className="text-xs text-gray-400">{planBucketCount(plan.id)} bucket(s) · {planTaskCount(plan.id)} task(s)</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{planBucketCount(plan.id)} bucket(s) · {planTaskCount(plan.id)} task(s)</p>
                       </div>
                       <button onClick={() => { dispatch({ type: 'UNARCHIVE_PLAN', payload: plan.id }); toast('Plan restored', 'success'); }}
                         className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors">
                         <RotateCcw size={13} /> Restore
                       </button>
                       <button onClick={() => setDeletePlan(plan)}
-                        className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors" title="Delete permanently">
+                        className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete permanently">
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -74,7 +74,7 @@ export function ArchivedView({ toast }) {
                 <div className="flex items-center gap-2 px-2 mb-2">
                   <CheckSquare size={15} className="text-gray-400" />
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Tasks</h3>
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium text-gray-500 bg-gray-100 dark:bg-gray-800">{archivedTasks.length}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800">{archivedTasks.length}</span>
                 </div>
                 <div className="space-y-1">
                   {archivedTasks.map(task => {
@@ -84,27 +84,27 @@ export function ArchivedView({ toast }) {
                     return (
                       <div key={task.id} className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700 group">
                         <div className="flex-1 min-w-0">
-                          <p className={`text-sm font-medium text-gray-800 dark:text-gray-200 truncate ${task.completed ? 'line-through text-gray-400' : ''}`}>{task.title}</p>
+                          <p className={`text-sm font-medium text-gray-800 dark:text-gray-200 truncate ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : ''}`}>{task.title}</p>
                           <div className="flex items-center gap-2 mt-0.5">
                             {plan && (
-                              <span className="text-[11px] text-gray-400 flex items-center gap-1">
+                              <span className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
                                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: plan.color }} />
                                 {plan.name}
                               </span>
                             )}
-                            {bucket && <span className="text-[11px] text-gray-400">· {bucket.name}</span>}
+                            {bucket && <span className="text-[11px] text-gray-500 dark:text-gray-400">· {bucket.name}</span>}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <PriorityBadge priority={priority} showDot={false} />
-                          {task.dueDate && <span className="text-[11px] font-medium text-gray-400">{formatDate(task.dueDate)}</span>}
+                          {task.dueDate && <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400">{formatDate(task.dueDate)}</span>}
                         </div>
                         <button onClick={() => { dispatch({ type: 'UNARCHIVE_TASK', payload: task.id }); toast('Task restored', 'success'); }}
                           className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors">
                           <RotateCcw size={13} /> Restore
                         </button>
                         <button onClick={() => setDeleteTask(task)}
-                          className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors" title="Delete permanently">
+                          className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete permanently">
                           <Trash2 size={14} />
                         </button>
                       </div>

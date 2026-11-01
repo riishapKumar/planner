@@ -28,8 +28,8 @@ function TaskRow({ task, plan, bucket, onTaskClick }) {
         }
       }}
         aria-label={task.completed ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
-        className="flex-shrink-0 text-gray-300 hover:text-blue-500 transition-colors">
-        {task.completed ? <CheckCircle2 size={18} className="text-green-500" /> : <Circle size={18} />}
+        className="flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors">
+        {task.completed ? <CheckCircle2 size={18} className="text-green-600 dark:text-green-400" /> : <Circle size={18} />}
       </button>
       <button
         type="button"
@@ -37,21 +37,21 @@ function TaskRow({ task, plan, bucket, onTaskClick }) {
         aria-label={`Open task: ${task.title}`}
         className="flex-1 min-w-0 text-left cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
-        <p className={`text-sm font-medium ${task.completed ? 'line-through text-gray-400' : 'text-gray-800 dark:text-gray-200'}`}>{task.title}</p>
+        <p className={`text-sm font-medium ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-800 dark:text-gray-200'}`}>{task.title}</p>
         <div className="flex items-center gap-2 mt-0.5">
           {plan && (
-            <span className="text-[11px] text-gray-400 flex items-center gap-1">
+            <span className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: plan.color }} />
               {plan.name}
             </span>
           )}
-          {bucket && <span className="text-[11px] text-gray-400">· {bucket.name}</span>}
+          {bucket && <span className="text-[11px] text-gray-500 dark:text-gray-400">· {bucket.name}</span>}
         </div>
       </button>
       <div className="flex items-center gap-2 flex-shrink-0">
         <PriorityBadge priority={priority} showDot={false} />
         {task.dueDate && (
-          <span className={`text-[11px] font-medium ${overdue ? 'text-red-500' : todayDue ? 'text-orange-500' : 'text-gray-400'}`}>
+          <span className={`text-[11px] font-medium ${overdue ? 'text-red-700 dark:text-red-300' : todayDue ? 'text-orange-700 dark:text-orange-300' : 'text-gray-500 dark:text-gray-400'}`}>
             {formatDate(task.dueDate)}
           </span>
         )}
@@ -70,7 +70,7 @@ function Section({ title, icon, tasks, plans, buckets, onTaskClick, accent = '' 
         {/* One style for every section. The accent tints the digits only —
             `bg-current` previously painted the background the same colour as
             the text and then faded the whole chip, so the count was invisible. */}
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 dark:bg-gray-800 ${accent || 'text-gray-500'}`}>{tasks.length}</span>
+        <span className={`text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 dark:bg-gray-800 ${accent || 'text-gray-600 dark:text-gray-300'}`}>{tasks.length}</span>
       </div>
       <div className="space-y-0.5">
         {tasks.map(t => (
@@ -138,12 +138,12 @@ export function MyTasksView({ onTaskClick }) {
                 description="No incomplete tasks right now — nice work!"
               />
             )}
-            <Section title="Overdue" icon={<AlertCircle size={15} />} tasks={groups.overdue} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-red-500" />
-            <Section title="Today" icon={<Clock size={15} />} tasks={groups.today} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-orange-500" />
-            <Section title="This Week" icon={<Calendar size={15} />} tasks={groups.thisWeek} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-blue-500" />
-            <Section title="Later" icon={<CalendarClock size={15} />} tasks={groups.later} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-violet-500" />
+            <Section title="Overdue" icon={<AlertCircle size={15} />} tasks={groups.overdue} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-red-700 dark:text-red-300" />
+            <Section title="Today" icon={<Clock size={15} />} tasks={groups.today} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-orange-700 dark:text-orange-300" />
+            <Section title="This Week" icon={<Calendar size={15} />} tasks={groups.thisWeek} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-blue-700 dark:text-blue-300" />
+            <Section title="Later" icon={<CalendarClock size={15} />} tasks={groups.later} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-violet-700 dark:text-violet-300" />
             <Section title="No Due Date" icon={<Circle size={15} />} tasks={groups.noDate} plans={plans} buckets={buckets} onTaskClick={onTaskClick} />
-            <Section title="Completed" icon={<CheckCircle2 size={15} />} tasks={completed} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-green-500" />
+            <Section title="Completed" icon={<CheckCircle2 size={15} />} tasks={completed} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-green-700 dark:text-green-300" />
           </>
         )}
       </div>

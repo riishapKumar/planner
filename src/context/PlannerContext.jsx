@@ -3,6 +3,9 @@ import { addDays, addMonths, parseISO, format, getDate, setDate, getDaysInMonth 
 import { generateSeedData } from '../utils/seed';
 import { defaultPriorities } from '../utils/colors';
 import { normalizeState } from './normalize';
+import { createWorkspaceLease } from '../utils/workspaceLease';
+import { rememberWorkspace } from '../utils/storage';
+import { stageTextDraft, mergeTextDrafts, recoveryDraftSnapshot, releasedDraftConflicts } from '../utils/taskDrafts';
 
 // Re-exported so existing importers (tests, migrate callers) keep working after
 // the two-pass implementation moved into its own module.
@@ -101,29 +104,22 @@ export function migrate(wrapper, { now } = {}) {
   return version === SCHEMA_VERSION ? normalizeState(state, { now }) : null;
 }
 
-// If stored data exists but can't be used (corrupt JSON, unknown newer version,
-// failed validation), preserve it before the seed fallback's debounced save
-// would overwrite it. Without this, a load failure silently destroys the
-// user's only copy of their data.
-function backupUnreadable(raw) {
-  try { localStorage.setItem(STORAGE_KEY + '_backup_unreadable', raw); } catch {}
-}
-
+// Loading is read-only. Even copying unreadable bytes to the backup key waits
+// for exclusive ownership; replacing the original additionally needs consent.
 function load() {
   let raw = null;
   try {
     raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return { state: null, raw: null, problem: null };
     const wrapper = JSON.parse(raw);
-    if (!wrapper || typeof wrapper.version !== 'number') { backupUnreadable(raw); return null; }
+    if (!wrapper || typeof wrapper.version !== 'number') return { state: null, raw, problem: 'unreadable' };
     // One reference instant for the whole repair — this is the load boundary
     // that makes normalization reproducible instead of clock-dependent.
     const state = migrate(wrapper, { now: new Date().toISOString() });
-    if (!state || !validateState(state)) { backupUnreadable(raw); return null; }
-    return state;
+    if (!state || !validateState(state)) return { state: null, raw, problem: 'unreadable' };
+    return { state, raw, problem: null };
   } catch {
-    if (raw) backupUnreadable(raw);
-    return null;
+    return { state: null, raw, problem: raw !== null ? 'unreadable' : 'unavailable' };
   }
 }
 
@@ -210,9 +206,7 @@ export function computePlanStats(tasks) {
   return { total, completed, overdue, dueToday, inProgress, pct, checklistTotal, checklistDone, checklistPct };
 }
 
-function init() {
-  const stored = load();
-  if (stored) return stored;
+function seedState() {
   const seed = generateSeedData();
   return { ...seed.state, currentPlanId: seed.firstPlanId };
 }
@@ -556,6 +550,7 @@ function restoreContent(snapshot, current) {
 
 export function undoable(baseReducer) {
   return function (fullState, action) {
+    if (action.type === 'LOAD_WORKSPACE') return { past: [], present: action.payload, future: [] };
     if (action.type === 'UNDO') {
       if (fullState.past.length === 0) return fullState;
       const previous = fullState.past[fullState.past.length - 1];
@@ -582,35 +577,220 @@ export function undoable(baseReducer) {
 }
 
 export function PlannerProvider({ children }) {
-  const [fullState, dispatch] = useReducer(
+  const [initialLoad] = useState(load);
+  const [fullState, baseDispatch] = useReducer(
     undoable(reducer),
-    undefined,
-    () => ({ past: [], present: init(), future: [] })
+    initialLoad,
+    loaded => ({ past: [], present: loaded.state || seedState(), future: [] })
   );
   const { present: state, past, future } = fullState;
   const canUndo = past.length > 0;
   const canRedo = future.length > 0;
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(initialLoad.problem === 'unavailable');
+  const [ownership, setOwnership] = useState('pending');
+  const [recoveryRaw, setRecoveryRaw] = useState(initialLoad.problem === 'unreadable' ? initialLoad.raw : null);
+  const [unsavedWorkspaces, setUnsavedWorkspaces] = useState([]);
+  const [draftEpoch, setDraftEpoch] = useState(0);
+  const taskDraftsRef = useRef(new Map());
+  const releasedDraftsRef = useRef([]);
+  const leaseRef = useRef(null);
+  const storageReadableRef = useRef(true);
+  const recoveryRef = useRef(recoveryRaw);
   const saveRef = useRef(null);
   const latestStateRef = useRef(state);
-  // Synced after commit rather than during render. The only reader is the
-  // pagehide/unmount flush, which runs long after effects, so it still sees
-  // the newest committed state.
-  useEffect(() => { latestStateRef.current = state; });
+  const lastFlushSnapshotRef = useRef(state);
+
+  const retainUnsaved = useCallback(snapshot => {
+    setUnsavedWorkspaces(previous => previous.includes(snapshot) ? previous : [...previous, snapshot]);
+  }, []);
+
+  const exposeReleasedConflicts = useCallback((latest, final = false) => {
+    releasedDraftsRef.current = releasedDraftsRef.current.filter(candidate => {
+      // If a reader cannot load/validate current storage, it cannot prove the
+      // old focused text is still present. Expose that copy conservatively.
+      if (latest === null || releasedDraftConflicts(candidate, latest)) {
+        retainUnsaved(candidate.snapshot);
+        return false;
+      }
+      // Matching saved text can still change while a different tab owns the
+      // lock. Keep that candidate until either a conflict is exposed or this
+      // tab acquires ownership and its current load is authoritative.
+      return !final;
+    });
+  }, [retainUnsaved]);
+
+  const getWorkspaceSnapshot = useCallback(() => {
+    const { snapshot, conflicts } = mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values());
+    for (const entry of conflicts) {
+      retainUnsaved(recoveryDraftSnapshot(entry));
+      taskDraftsRef.current.delete(entry.taskId);
+    }
+    if (conflicts.length) setDraftEpoch(value => value + 1);
+    rememberWorkspace(snapshot);
+    return snapshot;
+  }, [retainUnsaved]);
+
+  // A queued blur commit is not yet the committed React snapshot. Keep its
+  // overlay until those exact values are observed, so lifecycle saves cannot
+  // fall into the dispatch-before-commit gap.
+  useEffect(() => {
+    latestStateRef.current = state;
+    for (const entry of taskDraftsRef.current.values()) {
+      const task = state.tasks[entry.taskId];
+      if (task && Object.entries(entry.values).every(([field, value]) => (task[field] ?? '') === value)) {
+        taskDraftsRef.current.delete(entry.taskId);
+      }
+    }
+    getWorkspaceSnapshot();
+  }, [state, getWorkspaceSnapshot]);
+
+  const canEdit = ownership === 'writer' && recoveryRaw === null;
+
+  const commitTaskDraft = useCallback(taskId => {
+    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return;
+    const entry = taskDraftsRef.current.get(taskId);
+    if (!entry || entry.committing) return;
+    const current = latestStateRef.current.tasks[taskId];
+    if (mergeTextDrafts(latestStateRef.current, [entry]).conflicts.length) { getWorkspaceSnapshot(); return; }
+    const lastPending = entry.pendingCommits.at(-1);
+    const fields = Object.fromEntries(Object.entries(entry.values).filter(([field, value]) =>
+      (current[field] ?? '') !== value || (lastPending && field in lastPending && lastPending[field] !== value)));
+    if (!Object.keys(fields).length) { taskDraftsRef.current.delete(taskId); return; }
+    entry.committing = true;
+    entry.pendingCommits.push({ ...entry.values });
+    baseDispatch({ type: 'UPDATE_TASK', payload: { id: taskId, ...fields } });
+  }, [getWorkspaceSnapshot]);
+
+  const dispatch = useCallback(action => {
+    // Guard the live lease. Undo/import/delete intentionally replace content;
+    // settle the current text edit as one history entry before that action and
+    // invalidate its overlay so it cannot replay over reverted/imported data.
+    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return;
+    if (['UNDO', 'REDO', 'IMPORT_STATE', 'DELETE_TASK', 'DELETE_BUCKET', 'DELETE_PLAN'].includes(action.type)) {
+      for (const id of taskDraftsRef.current.keys()) commitTaskDraft(id);
+      taskDraftsRef.current.clear();
+      setDraftEpoch(value => value + 1);
+    }
+    baseDispatch(action);
+  }, [commitTaskDraft]);
+
+  const flush = useCallback(() => {
+    clearTimeout(saveRef.current);
+    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return null;
+    const snapshot = getWorkspaceSnapshot();
+    lastFlushSnapshotRef.current = snapshot;
+    const saved = storageReadableRef.current && save(snapshot);
+    setSaveFailed(!saved);
+    return saved;
+  }, [getWorkspaceSnapshot]);
+
+  const stageTaskDraft = useCallback((taskId, field, value) => {
+    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return false;
+    if (!stageTextDraft(taskDraftsRef.current, latestStateRef.current, taskId, field, value, new Date().toISOString())) return false;
+    rememberWorkspace(mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values()).snapshot);
+    clearTimeout(saveRef.current);
+    saveRef.current = setTimeout(flush, 300);
+    return true;
+  }, [flush]);
+
+  useEffect(() => {
+    const acquire = () => {
+      leaseRef.current?.release();
+      setOwnership('pending');
+      leaseRef.current = createWorkspaceLease({
+        onStatus: setOwnership,
+        onAcquire: () => {
+          const loaded = load();
+          const latest = loaded.state || seedState();
+          exposeReleasedConflicts(loaded.problem ? null : latest, true);
+          // Never let a cached editor register or replay its old local text
+          // against the freshly loaded owner's workspace.
+          taskDraftsRef.current.clear();
+          setDraftEpoch(value => value + 1);
+          storageReadableRef.current = loaded.problem !== 'unavailable';
+          recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
+          setRecoveryRaw(recoveryRef.current);
+          setSaveFailed(loaded.problem === 'unavailable');
+          if (recoveryRef.current !== null) {
+            // This is the only automatic repair backup write, and acquisition
+            // already holds the exclusive lock. Never replace the original
+            // unreadable value without explicit recovery confirmation.
+            try { localStorage.setItem(STORAGE_KEY + '_backup_unreadable', loaded.raw); } catch {}
+          }
+          latestStateRef.current = latest;
+          baseDispatch({ type: 'LOAD_WORKSPACE', payload: latest });
+        },
+      });
+    };
+    const release = () => {
+      const saved = flush();
+      const fields = Array.from(taskDraftsRef.current.values(), entry => ({ taskId: entry.taskId, values: { ...entry.values } }));
+      if (saved === false) retainUnsaved(lastFlushSnapshotRef.current);
+      else if (saved === true && fields.length) {
+        // Even a successful release can leave a dirty local editor in BFCache.
+        // Keep its candidate until reacquisition compares the touched fields
+        // with the new owner's saved values, instead of silently dropping it.
+        releasedDraftsRef.current.push({ snapshot: lastFlushSnapshotRef.current, fields });
+      }
+      taskDraftsRef.current.clear();
+      setDraftEpoch(value => value + 1);
+      leaseRef.current?.release();
+      setOwnership('pending');
+    };
+    const refreshReader = () => {
+      const loaded = load();
+      storageReadableRef.current = loaded.problem !== 'unavailable';
+      setSaveFailed(loaded.problem === 'unavailable');
+      if (loaded.problem) exposeReleasedConflicts(null);
+      if (loaded.problem === 'unavailable') return; // retain the last recoverable bytes and visible snapshot
+      recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
+      setRecoveryRaw(recoveryRef.current);
+      if (loaded.state || loaded.problem === null) {
+        const latest = loaded.state || seedState();
+        exposeReleasedConflicts(latest);
+        baseDispatch({ type: 'LOAD_WORKSPACE', payload: latest });
+      }
+    };
+    const onPageShow = (event) => {
+      if (!event.persisted) return;
+      // Storage events may have been deferred or omitted while cached. Read
+      // now so recovery export does not wait for the other writer to close.
+      if (!leaseRef.current?.ownsLock) refreshReader();
+      acquire();
+    };
+    const onStorage = (event) => {
+      if ((event.key !== STORAGE_KEY && event.key !== null) || leaseRef.current?.ownsLock) return;
+      refreshReader();
+    };
+    acquire();
+    window.addEventListener('pagehide', release);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('pagehide', release);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('storage', onStorage);
+      release();
+    };
+  }, [flush, retainUnsaved, exposeReleasedConflicts]);
 
   useEffect(() => {
     clearTimeout(saveRef.current);
-    saveRef.current = setTimeout(() => setSaveFailed(!save(state)), 300);
+    if (canEdit) saveRef.current = setTimeout(flush, 300);
     return () => clearTimeout(saveRef.current);
-  }, [state]);
+  }, [state, canEdit, flush]);
 
-  // Flush pending edits when the page is hidden/closed (pagehide covers tab
-  // close, navigation, and mobile backgrounding) and on unmount, so the 300ms
-  // debounce window can't drop the user's last action.
-  useEffect(() => {
-    const flush = () => { clearTimeout(saveRef.current); save(latestStateRef.current); };
-    window.addEventListener('pagehide', flush);
-    return () => { window.removeEventListener('pagehide', flush); flush(); };
+  const resetWorkspace = useCallback(() => {
+    if (!leaseRef.current?.ownsLock || recoveryRef.current === null) return;
+    const latest = seedState();
+    taskDraftsRef.current.clear();
+    releasedDraftsRef.current = [];
+    setDraftEpoch(value => value + 1);
+    recoveryRef.current = null;
+    setRecoveryRaw(null);
+    latestStateRef.current = latest;
+    baseDispatch({ type: 'LOAD_WORKSPACE', payload: latest });
+    setSaveFailed(!save(latest));
   }, []);
 
   useEffect(() => {
@@ -662,8 +842,8 @@ export function PlannerProvider({ children }) {
     [state.priorities]);
 
   const value = useMemo(
-    () => ({ state, dispatch, canUndo, canRedo, saveFailed, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
-    [state, dispatch, canUndo, canRedo, saveFailed, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
+    () => ({ state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
+    [state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
   );
 
   return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;

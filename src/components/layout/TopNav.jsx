@@ -7,7 +7,7 @@ import { downloadBackup } from '../../utils/backup';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
 
 export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpen, onLabelsOpen, onPrioritiesOpen, remindersOn, onToggleReminders, toast }) {
-  const { state, dispatch, canUndo, canRedo, getPlanStats } = usePlanner();
+  const { state, dispatch, canUndo, canRedo, getPlanStats, getWorkspaceSnapshot } = usePlanner();
   const { darkMode, currentPlanId, plans, currentView } = state;
   const [searchFocused, setSearchFocused] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -52,7 +52,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
   const stats = currentPlanId ? getPlanStats(currentPlanId) : null;
 
   const handleExport = () => {
-    downloadBackup(state, SCHEMA_VERSION);
+    downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION);
     setOverflowOpen(false);
   };
 
@@ -130,7 +130,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 text-xs bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded-full">{stats.total} tasks</span>
               {stats.overdue > 0 && (
-                <span className="px-2 py-0.5 text-xs bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-full">{stats.overdue} overdue</span>
+                <span className="px-2 py-0.5 text-xs bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 rounded-full">{stats.overdue} overdue</span>
               )}
               <span className="px-2 py-0.5 text-xs bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-full">{stats.pct}% done</span>
             </div>
@@ -139,7 +139,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
       )}
 
       {/* Search */}
-      <div className="flex-1 min-w-[8rem] max-w-md mx-auto relative">
+      <div className="flex-1 min-w-0 sm:min-w-[8rem] max-w-md mx-auto relative">
         <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all ${searchFocused ? 'border-blue-400 bg-white dark:bg-gray-800 shadow-sm' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50'}`}>
           <Search size={14} className="text-gray-400 flex-shrink-0" />
           <input
@@ -150,10 +150,10 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
             onBlur={() => setSearchFocused(false)}
             placeholder="Search tasks… (⌘K for commands)"
             aria-label="Search tasks"
-            className="flex-1 text-sm bg-transparent outline-none text-gray-700 dark:text-gray-300 placeholder-gray-400 min-w-0"
+            className="flex-1 text-sm bg-transparent outline-none text-gray-700 dark:text-gray-300 placeholder-gray-500 dark:placeholder-gray-400 min-w-0"
           />
           {searchDraft && (
-            <button onClick={clearSearch} aria-label="Clear search" className="text-gray-400 hover:text-gray-600">
+            <button onClick={clearSearch} aria-label="Clear search" className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
               <X size={13} />
             </button>
           )}
@@ -226,7 +226,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
                 )}
                 <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
               </div>
-              <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Workspace</p>
+              <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Workspace</p>
               <button onClick={handleExport} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <Download size={14} className="text-gray-400" /> Export workspace
               </button>

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Check, Edit3, PenLine, Archive, Copy } from 'lucide-react';
-import { usePlanner } from '../../context/PlannerContext';
-import { LABEL_COLORS, colorName } from '../../utils/colors';
+import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Edit3, PenLine, Archive, Copy } from 'lucide-react';
+import { usePlanner, SCHEMA_VERSION } from '../../context/PlannerContext';
+import { LABEL_COLORS, safeColor, foregroundFor } from '../../utils/colors';
 import { formatDateFull } from '../../utils/dates';
 import { generateId, checklistProgress } from '../../utils/helpers';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -11,10 +11,12 @@ import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { MeetingSection } from './MeetingSection';
 import { MemberPicker } from '../ui/MemberPicker';
+import { ColorSwatchGroup } from '../ui/ColorSwatchGroup';
+import { downloadBackup } from '../../utils/backup';
 
 function LabelChip({ label, onRemove }) {
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium text-white" style={{ backgroundColor: label.color }}>
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium" style={{ backgroundColor: safeColor(label.color), color: foregroundFor(label.color) }}>
       {label.name}
       {onRemove && (
         <button onClick={onRemove} aria-label={`Remove label ${label.name}`} className="hover:opacity-70 ml-0.5"><X size={10} /></button>
@@ -40,11 +42,11 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
       <button
         onClick={() => onToggle(!item.completed)}
         aria-label={`Mark "${item.text}" ${item.completed ? 'incomplete' : 'complete'}`}
-        className="flex-shrink-0 text-gray-400 hover:text-blue-600 transition-colors"
+        className="flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
       >
         {item.completed
-          ? <CheckCircle2 size={16} className="text-green-500" />
-          : <Circle size={16} className="text-gray-300 hover:text-blue-400" />}
+          ? <CheckCircle2 size={16} className="text-green-600 dark:text-green-400" />
+          : <Circle size={16} className="text-gray-500 dark:text-gray-400" />}
       </button>
       {editing ? (
         <input ref={inputRef} value={val} onChange={e => setVal(e.target.value)}
@@ -58,12 +60,12 @@ function ChecklistItem({ item, onToggle, onDelete, onEdit }) {
           type="button"
           onClick={() => setEditing(true)}
           aria-label={`Edit checklist item "${item.text}"`}
-          className={`flex-1 text-sm text-left cursor-text rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${item.completed ? 'line-through text-gray-400 dark:text-gray-500' : 'text-gray-700 dark:text-gray-300'}`}
+          className={`flex-1 text-sm text-left cursor-text rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${item.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
         >
           {item.text}
         </button>
       )}
-      <button onClick={onDelete} aria-label={`Delete checklist item "${item.text}"`} className="opacity-0 group-hover/item:opacity-100 text-gray-300 hover:text-red-500 transition-all">
+      <button onClick={onDelete} aria-label={`Delete checklist item "${item.text}"`} className="opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-all">
         <X size={13} />
       </button>
     </div>
@@ -107,21 +109,21 @@ function NoteEntry({ note, onEdit, onDelete }) {
           {note.authorName.charAt(0).toUpperCase()}
         </div>
         <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">{note.authorName}</span>
-        <span className="text-[11px] text-gray-400 dark:text-gray-500">{timeAgo(note.createdAt)}</span>
+        <span className="text-[11px] text-gray-500 dark:text-gray-400">{timeAgo(note.createdAt)}</span>
         {note.edited && (
-          <span className="text-[10px] text-gray-400 dark:text-gray-500 italic flex items-center gap-0.5">
+          <span className="text-[10px] text-gray-500 dark:text-gray-400 italic flex items-center gap-0.5">
             <PenLine size={9} /> edited {timeAgo(note.updatedAt)}
           </span>
         )}
         {/* Actions — visible on hover */}
         {!editing && (
-          <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover/note:opacity-100 transition-opacity">
+          <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover/note:opacity-100 focus-within:opacity-100 transition-opacity">
             <button onClick={() => setEditing(true)}
-              className="p-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/30 text-gray-400 hover:text-blue-600 transition-colors" title="Edit note">
+              className="p-1 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/30 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors" title="Edit note">
               <Edit3 size={12} />
             </button>
             <button onClick={() => onDelete(note.id)}
-              className="p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-gray-400 hover:text-red-500 transition-colors" title="Delete note">
+              className="p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/30 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete note">
               <Trash2 size={12} />
             </button>
           </div>
@@ -143,7 +145,7 @@ function NoteEntry({ note, onEdit, onDelete }) {
             <div className="flex items-center gap-2 mt-1.5">
               <button onClick={submit} className="px-2.5 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors">Save</button>
               <button onClick={cancel} className="px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 font-medium transition-colors">Cancel</button>
-              <span className="text-[10px] text-gray-400 ml-auto">Ctrl+Enter to save</span>
+              <span className="text-[10px] text-gray-500 dark:text-gray-400 ml-auto">Ctrl+Enter to save</span>
             </div>
           </>
         ) : (
@@ -155,7 +157,7 @@ function NoteEntry({ note, onEdit, onDelete }) {
 }
 
 export function TaskDetail({ taskId, onClose, toast }) {
-  const { state, dispatch, getBucketsForPlan, getPriorities } = usePlanner();
+  const { state, dispatch, getBucketsForPlan, getPriorities, stageTaskDraft, commitTaskDraft, draftEpoch, saveFailed, getWorkspaceSnapshot } = usePlanner();
   const { tasks, members, labels: labelMap, plans } = state;
   const task = taskId ? tasks[taskId] : null;
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -170,26 +172,20 @@ export function TaskDetail({ taskId, onClose, toast }) {
   const [newLabelColor, setNewLabelColor] = useState(LABEL_COLORS[0]);
   const trapRef = useFocusTrap(!!task);
 
-  // Title/description render from local drafts and commit ONE UPDATE_TASK on
-  // blur/close — dispatching per keystroke re-rendered the whole app and
-  // pushed one undo entry per character (typing 20 chars ate 20 of the 50
-  // undo slots).
+  // Input events synchronously stage text in the provider's persistence overlay.
+  // Local rendering stays cheap; blur/close commits one undoable edit. A fresh
+  // ownership epoch resets cached local text before another tab's data is used.
   const [titleDraft, setTitleDraft] = useState(task?.title ?? '');
   const [descDraft, setDescDraft] = useState(task?.description ?? '');
   useEffect(() => {
     setTitleDraft(task?.title ?? '');
     setDescDraft(task?.description ?? '');
-  }, [taskId, task?.title, task?.description]);
+  }, [taskId, task?.title, task?.description, draftEpoch]);
+  useEffect(() => () => commitTaskDraft(taskId), [taskId, commitTaskDraft]);
 
   const update = (fields) => dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, ...fields } });
 
-  const commitDrafts = () => {
-    if (!task) return;
-    const fields = {};
-    if (titleDraft !== task.title) fields.title = titleDraft;
-    if (descDraft !== (task.description || '')) fields.description = descDraft;
-    if (Object.keys(fields).length) update(fields);
-  };
+  const commitDrafts = () => commitTaskDraft(taskId);
 
   // Every close path commits pending drafts first (unmount doesn't fire blur).
   const handleClose = () => { commitDrafts(); onClose(); };
@@ -299,6 +295,12 @@ export function TaskDetail({ taskId, onClose, toast }) {
       {/* Panel */}
       <div ref={trapRef} role="dialog" aria-modal="true" aria-label={`Task: ${task.title}`} tabIndex={-1}
         className="fixed right-0 top-0 h-full w-full max-w-xl z-50 bg-white dark:bg-gray-900 shadow-2xl flex flex-col animate-slide-in focus:outline-none">
+        {saveFailed && (
+          <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-3">
+            <p>Changes aren&apos;t being saved. Export a backup including the text currently in this editor before leaving.</p>
+            <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold mt-1">Export current workspace</button>
+          </div>
+        )}
         {/* Header */}
         <div className="flex items-start gap-3 px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
           <button
@@ -308,38 +310,41 @@ export function TaskDetail({ taskId, onClose, toast }) {
               dispatch({ type: 'COMPLETE_RECURRING_TASK', payload: { id: task.id, nextId: generateId() } });
               if (task.recurrence) toast('Recurring task completed — next occurrence created', 'success');
             }}
-            className="mt-1 flex-shrink-0 text-gray-300 hover:text-blue-500 transition-colors"
+            className="mt-1 flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
             aria-label={task.completed ? 'Mark task incomplete' : 'Mark task complete'}
           >
-            {task.completed ? <CheckCircle2 size={20} className="text-green-500" /> : <Circle size={20} />}
+            {task.completed ? <CheckCircle2 size={20} className="text-green-600 dark:text-green-400" /> : <Circle size={20} />}
           </button>
           <div className="flex-1 min-w-0">
             <input
               value={titleDraft}
-              onChange={e => setTitleDraft(e.target.value)}
+              onChange={e => { if (stageTaskDraft(taskId, 'title', e.target.value)) setTitleDraft(e.target.value); }}
               onBlur={commitDrafts}
               onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-              className={`w-full text-base font-semibold bg-transparent border-none outline-none text-gray-900 dark:text-white placeholder-gray-400 ${task.completed ? 'line-through text-gray-400' : ''}`}
+              className={`w-full text-base font-semibold bg-transparent border-none outline-none text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : ''}`}
               placeholder="Task title"
               aria-label="Task title"
             />
             {plan && (
-              <p className="text-xs text-gray-400 mt-0.5">
-                in <span className="font-medium" style={{ color: plan.color }}>{plan.name}</span>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                in <span className="font-medium text-gray-700 dark:text-gray-200 inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: safeColor(plan.color) }} />
+                  {plan.name}
+                </span>
               </p>
             )}
           </div>
           <div className="flex items-center gap-1 flex-shrink-0">
-            <button onClick={duplicateTask} className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-400 hover:text-blue-600 transition-colors" title="Duplicate task" aria-label="Duplicate task">
+            <button onClick={duplicateTask} className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors" title="Duplicate task" aria-label="Duplicate task">
               <Copy size={16} />
             </button>
-            <button onClick={() => { commitDrafts(); dispatch({ type: 'ARCHIVE_TASK', payload: task.id }); toast('Task archived', 'info'); onClose(); }} className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-900/20 text-gray-400 hover:text-amber-600 transition-colors" title="Archive task" aria-label="Archive task">
+            <button onClick={() => { commitDrafts(); dispatch({ type: 'ARCHIVE_TASK', payload: task.id }); toast('Task archived', 'info'); onClose(); }} className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-900/20 text-gray-500 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors" title="Archive task" aria-label="Archive task">
               <Archive size={16} />
             </button>
-            <button onClick={() => setDeleteOpen(true)} className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors" title="Delete task" aria-label="Delete task">
+            <button onClick={() => setDeleteOpen(true)} className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-500 dark:text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 dark:hover:text-red-400 transition-colors" title="Delete task" aria-label="Delete task">
               <Trash2 size={16} />
             </button>
-            <button onClick={handleClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 transition-colors" aria-label="Close task details">
+            <button onClick={handleClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors" aria-label="Close task details">
               <X size={18} />
             </button>
           </div>
@@ -356,11 +361,11 @@ export function TaskDetail({ taskId, onClose, toast }) {
               </div>
               <textarea
                 value={descDraft}
-                onChange={e => setDescDraft(e.target.value)}
+                onChange={e => { if (stageTaskDraft(taskId, 'description', e.target.value)) setDescDraft(e.target.value); }}
                 onBlur={commitDrafts}
                 rows={3} placeholder="Add a description…"
                 aria-label="Description"
-                className="w-full px-3 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none transition-all"
+                className="w-full px-3 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none transition-all"
               />
             </div>
 
@@ -451,7 +456,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                         aria-label="Number of occurrences"
                         className="w-20 px-2 py-1.5 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
-                      <span className="text-[11px] text-gray-400 dark:text-gray-500">occurrence(s) total (incl. this one)</span>
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400">occurrence(s) total (incl. this one)</span>
                     </div>
                   )}
                   {task.recurrenceEnd?.type === 'on' && (
@@ -459,7 +464,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                       <DatePicker value={task.recurrenceEnd.date} onChange={v => update({ recurrenceEnd: { type: 'on', date: v } })} placeholder="End date" />
                     </div>
                   )}
-                  <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
                     Completing this task creates the next occurrence. Edits apply to this occurrence only.
                   </p>
                 </div>
@@ -484,7 +489,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Labels</p>
-                <button onClick={() => setAddingLabel(a => !a)} className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1">
+                <button onClick={() => setAddingLabel(a => !a)} className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium flex items-center gap-1">
                   <Plus size={11} /> New label
                 </button>
               </div>
@@ -494,7 +499,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                 {taskLabels.map(label => (
                   <LabelChip key={label.id} label={label} onRemove={() => toggleLabel(label.id)} />
                 ))}
-                {taskLabels.length === 0 && <span className="text-xs text-gray-400 dark:text-gray-500">No labels applied</span>}
+                {taskLabels.length === 0 && <span className="text-xs text-gray-500 dark:text-gray-400">No labels applied</span>}
               </div>
 
               {/* Available labels (not on this task) — with add + delete */}
@@ -504,15 +509,15 @@ export function TaskDetail({ taskId, onClose, toast }) {
                     <span key={label.id} className="group/lbl inline-flex items-center gap-0.5">
                       <button
                         onClick={() => toggleLabel(label.id)}
-                        className="px-2 py-0.5 rounded-full text-xs font-medium border border-dashed hover:opacity-100 opacity-60 transition-opacity"
-                        style={{ color: label.color, borderColor: label.color }}
+                        className="px-2 py-0.5 rounded-full text-xs font-medium border border-dashed text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                        style={{ borderColor: safeColor(label.color) }}
                       >
                         + {label.name}
                       </button>
                       <button
                         onClick={() => setDeleteLabelId(label.id)}
                         aria-label={`Delete label "${label.name}" from all tasks`}
-                        className="opacity-100 sm:opacity-0 sm:group-hover/lbl:opacity-100 -ml-0.5 w-4 h-4 flex items-center justify-center rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-300 hover:text-red-500 transition-all"
+                        className="opacity-100 sm:opacity-0 sm:group-hover/lbl:opacity-100 sm:focus-visible:opacity-100 -ml-0.5 w-4 h-4 flex items-center justify-center rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-all"
                         title="Delete label everywhere"
                       >
                         <X size={9} />
@@ -535,21 +540,14 @@ export function TaskDetail({ taskId, onClose, toast }) {
                   {/* Named, keyboard-operable swatches. Selection is carried by
                       aria-pressed and a visible check — never by colour alone,
                       which is invisible to anyone who can't distinguish them. */}
-                  <div role="group" aria-label="Label colour" className="flex gap-1">
-                    {LABEL_COLORS.slice(0, 6).map(c => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setNewLabelColor(c)}
-                        aria-label={colorName(c)}
-                        aria-pressed={newLabelColor === c}
-                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${newLabelColor === c ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'}`}
-                        style={{ backgroundColor: c }}
-                      >
-                        {newLabelColor === c && <Check size={11} className="text-white drop-shadow" />}
-                      </button>
-                    ))}
-                  </div>
+                  <ColorSwatchGroup
+                    colors={LABEL_COLORS.slice(0, 6)}
+                    value={newLabelColor}
+                    onChange={setNewLabelColor}
+                    label="Label colour"
+                    size="sm"
+                    className="flex-nowrap"
+                  />
                   <button onClick={handleAddLabel} className="px-2.5 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">Add</button>
                 </div>
               )}
@@ -559,7 +557,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                  Checklist {checkTotal > 0 && <span className="font-normal normal-case ml-1 text-gray-400">({checkDone}/{checkTotal})</span>}
+                  Checklist {checkTotal > 0 && <span className="font-normal normal-case ml-1 text-gray-500 dark:text-gray-400">({checkDone}/{checkTotal})</span>}
                 </p>
               </div>
               {checkTotal > 0 && (
@@ -579,7 +577,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
               <div className="flex items-center gap-2 mt-2">
                 <input value={newCheckText} onChange={e => setNewCheckText(e.target.value)} placeholder="Add checklist item…"
                   onKeyDown={e => { if (e.key === 'Enter') addChecklist(); if (e.key === 'Escape') { e.stopPropagation(); setNewCheckText(''); } }}
-                  className="flex-1 text-sm px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  className="flex-1 text-sm px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 <button onClick={addChecklist} aria-label="Add checklist item" className="p-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"><Plus size={14} /></button>
               </div>
             </div>
@@ -588,7 +586,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
             <div>
               <div className="flex items-center gap-2 mb-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 <MessageSquare size={13} /> Notes
-                {notesList.length > 0 && <span className="font-normal normal-case text-gray-400">({notesList.length})</span>}
+                {notesList.length > 0 && <span className="font-normal normal-case text-gray-500 dark:text-gray-400">({notesList.length})</span>}
               </div>
 
               {/* Note list */}
@@ -606,7 +604,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                   value={newNote} onChange={e => setNewNote(e.target.value)} rows={2}
                   placeholder="Add a note… (Ctrl+Enter to submit)"
                   onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey) addNote(); }}
-                  className="w-full px-3 py-2.5 text-sm bg-transparent text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none resize-none"
+                  className="w-full px-3 py-2.5 text-sm bg-transparent text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none resize-none"
                 />
                 <div className="flex items-center gap-2 px-3 py-2 border-t border-gray-100 dark:border-gray-700">
                   {/* Author picker from members */}
@@ -621,7 +619,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
                       <option key={m.id} value={m.name.split(' ')[0]}>{m.name.split(' ')[0]}</option>
                     ))}
                   </select>
-                  <span className="text-gray-200 dark:text-gray-700">|</span>
+                  <span aria-hidden="true" className="w-px h-4 bg-gray-200 dark:bg-gray-700" />
                   <button
                     onClick={addNote}
                     disabled={!newNote.trim()}
@@ -634,7 +632,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
             </div>
 
             {/* Metadata */}
-            <div className="pt-4 border-t border-gray-100 dark:border-gray-800 text-xs text-gray-400 dark:text-gray-500 space-y-1">
+            <div className="pt-4 border-t border-gray-100 dark:border-gray-800 text-xs text-gray-500 dark:text-gray-400 space-y-1">
               <p>Created: {formatDateFull(task.createdAt)}</p>
               <p>Last modified: {formatDateFull(task.updatedAt)}</p>
             </div>

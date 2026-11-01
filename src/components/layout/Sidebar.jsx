@@ -2,7 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { Plus, Trash2, Edit3, ChevronRight, CheckSquare, Palette, Archive, X, Upload } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { generateId } from '../../utils/helpers';
-import { PLAN_COLORS } from '../../utils/colors';
+import { PLAN_COLORS, safeColor, foregroundFor } from '../../utils/colors';
+import { ColorSwatchGroup } from '../ui/ColorSwatchGroup';
 import { validatePlanBundle, transformPlanBundle } from '../../utils/planTransfer';
 import { Modal } from '../ui/Modal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -71,13 +72,7 @@ function CreatePlanModal({ open, onClose, onAdd, onImport, plan, onSave }) {
         </div>
         <div>
           <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Color</p>
-          <div className="flex gap-2 flex-wrap">
-            {PLAN_COLORS.map(c => (
-              <button key={c.value} type="button" onClick={() => setColor(c.value)}
-                className={`w-7 h-7 rounded-full border-2 transition-transform hover:scale-110 ${color === c.value ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'}`}
-                style={{ backgroundColor: c.value }} title={c.name} />
-            ))}
-          </div>
+          <ColorSwatchGroup colors={PLAN_COLORS} value={color} onChange={setColor} label="Plan colour" size="lg" />
         </div>
         <div className="flex gap-3 justify-end pt-2">
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors">Cancel</button>
@@ -90,7 +85,7 @@ function CreatePlanModal({ open, onClose, onAdd, onImport, plan, onSave }) {
       <div className="px-6 pb-6 -mt-2">
         <div className="flex items-center gap-3 mb-3">
           <div className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
-          <span className="text-[11px] text-gray-400 dark:text-gray-500 uppercase tracking-wider">or</span>
+          <span className="text-[11px] text-gray-500 dark:text-gray-400 uppercase tracking-wider">or</span>
           <div className="flex-1 h-px bg-gray-100 dark:bg-gray-800" />
         </div>
         <button type="button" onClick={() => fileRef.current?.click()}
@@ -170,16 +165,16 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
           </button>
           {planList.map(plan => (
             <button key={plan.id} onClick={() => dispatch({ type: 'SET_CURRENT_PLAN', payload: plan.id })}
-              className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold transition-all hover:scale-110 ${currentPlanId === plan.id ? 'ring-2 ring-offset-2 ring-blue-500' : ''}`}
-              style={{ backgroundColor: plan.color }} title={plan.name}>
+              className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold transition-all hover:scale-110 ${currentPlanId === plan.id ? 'ring-2 ring-offset-2 ring-blue-500' : ''}`}
+              style={{ backgroundColor: safeColor(plan.color), color: foregroundFor(plan.color) }} title={plan.name}>
               {plan.name[0]}
             </button>
           ))}
-          <button onClick={() => setCreateOpen(true)} className="w-9 h-9 rounded-full border-2 border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-400 hover:border-blue-400 hover:text-blue-500 transition-colors" title="New Plan" aria-label="New plan">
+          <button onClick={() => setCreateOpen(true)} className="w-9 h-9 rounded-full border-2 border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors" title="New Plan" aria-label="New plan">
             <Plus size={16} />
           </button>
           <button onClick={() => dispatch({ type: 'SET_VIEW', payload: 'archived' })}
-            className={`mt-auto w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${currentView === 'archived' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+            className={`mt-auto w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${currentView === 'archived' ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
             title={`Archived${archivedCount > 0 ? ` (${archivedCount})` : ''}`} aria-label={`Archived${archivedCount > 0 ? ` (${archivedCount})` : ''}`}>
             <Archive size={16} />
           </button>
@@ -219,7 +214,7 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
         </button>
 
         <div className="mt-1 px-4 py-1">
-          <span className="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">My Plans</span>
+          <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">My Plans</span>
         </div>
 
         {planList.map(plan => {
@@ -234,22 +229,22 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
                 <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: plan.color }} />
                 <span className={`text-sm flex-1 truncate font-medium ${active ? 'text-blue-700 dark:text-blue-400' : 'text-gray-700 dark:text-gray-300'}`}>{plan.name}</span>
                 {stats.overdue > 0 ? (
-                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400 text-[10px] font-bold flex items-center justify-center" title={`${stats.overdue} overdue`}>{stats.overdue}</span>
+                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300 text-[10px] font-bold flex items-center justify-center" title={`${stats.overdue} overdue`}>{stats.overdue}</span>
                 ) : stats.dueToday > 0 ? (
-                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[10px] font-bold flex items-center justify-center" title={`${stats.dueToday} due today`}>{stats.dueToday}</span>
+                  <span className="flex-shrink-0 min-w-4 h-4 px-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-bold flex items-center justify-center" title={`${stats.dueToday} due today`}>{stats.dueToday}</span>
                 ) : null}
                 <div className="flex-shrink-0">
                   <ProgressRing pct={stats.pct} color={plan.color} size={28} />
                 </div>
               </button>
-              <div className="absolute right-1 top-1/2 -translate-y-1/2 flex sm:hidden sm:group-hover:flex items-center gap-0.5 bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-100 dark:border-gray-700 px-1">
-                <button onClick={(e) => { e.stopPropagation(); setEditPlanId(plan.id); }} className="p-1 hover:text-blue-600 text-gray-400 rounded transition-colors" title="Edit plan" aria-label={`Edit ${plan.name}`}>
+              <div className="absolute right-1 top-1/2 -translate-y-1/2 flex sm:hidden sm:group-hover:flex sm:group-focus-within:flex items-center gap-0.5 bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-100 dark:border-gray-700 px-1">
+                <button onClick={(e) => { e.stopPropagation(); setEditPlanId(plan.id); }} className="p-1 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 rounded transition-colors" title="Edit plan" aria-label={`Edit ${plan.name}`}>
                   <Edit3 size={12} />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); handleArchive(plan.id); }} className="p-1 hover:text-amber-600 text-gray-400 rounded transition-colors" title="Archive" aria-label={`Archive ${plan.name}`}>
+                <button onClick={(e) => { e.stopPropagation(); handleArchive(plan.id); }} className="p-1 text-gray-500 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 rounded transition-colors" title="Archive" aria-label={`Archive ${plan.name}`}>
                   <Archive size={12} />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); setDeleteId(plan.id); }} className="p-1 hover:text-red-600 text-gray-400 rounded transition-colors" title="Delete" aria-label={`Delete ${plan.name}`}>
+                <button onClick={(e) => { e.stopPropagation(); setDeleteId(plan.id); }} className="p-1 text-gray-500 dark:text-gray-400 hover:text-red-700 dark:hover:text-red-300 rounded transition-colors" title="Delete" aria-label={`Delete ${plan.name}`}>
                   <Trash2 size={12} />
                 </button>
               </div>
@@ -260,8 +255,8 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
         {planList.length === 0 && (
           <div className="px-4 py-8 text-center">
             <Palette size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-            <p className="text-sm text-gray-400 dark:text-gray-500">No plans yet</p>
-            <button onClick={() => setCreateOpen(true)} className="mt-2 text-sm text-blue-600 hover:text-blue-700 font-medium">Create one</button>
+            <p className="text-sm text-gray-500 dark:text-gray-400">No plans yet</p>
+            <button onClick={() => setCreateOpen(true)} className="mt-2 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium">Create one</button>
           </div>
         )}
       </div>

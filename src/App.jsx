@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { PlannerProvider, usePlanner } from './context/PlannerContext';
+import { PlannerProvider, usePlanner, SCHEMA_VERSION } from './context/PlannerContext';
 import { TopNav } from './components/layout/TopNav';
 import { Sidebar } from './components/layout/Sidebar';
 import { BoardView } from './components/board/BoardView';
@@ -20,13 +20,16 @@ import { useToast } from './hooks/useToast';
 import { useReminders } from './hooks/useReminders';
 import { generateId, makeTask, defaultPriorityId } from './utils/helpers';
 import { BUCKET_COLORS, PLAN_COLORS } from './utils/colors';
+import { downloadBackup, downloadRawBackup } from './utils/backup';
+import { readSetting, writeSetting, removeSetting } from './utils/storage';
+import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import {
   Plus, Sun, Moon, Users, Tag, Flag, BarChart2, Keyboard, LayoutGrid,
   GanttChartSquare, Calendar, CheckSquare, Archive, Undo2, Redo2, FileText,
 } from 'lucide-react';
 
 function AppInner() {
-  const { state, dispatch, getBucketsForPlan, saveFailed } = usePlanner();
+  const { state, dispatch, getBucketsForPlan, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
   const { currentView, currentPlanId } = state;
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -36,28 +39,36 @@ function AppInner() {
   const [labelsOpen, setLabelsOpen] = useState(false);
   const [prioritiesOpen, setPrioritiesOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [remindersOn, setRemindersOn] = useState(() => localStorage.getItem('planner_reminders') === '1');
+  const [remindersOn, setRemindersOn] = useState(() => readSetting('planner_reminders') === '1');
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const { toasts, addToast, removeToast } = useToast();
 
-  useReminders(state.tasks, state.plans, remindersOn);
+  // A full-width inert drawer still paints over the read-only notice/export on
+  // phones. Ownership release has already captured its draft synchronously;
+  // close the cached editor so the read-only recovery controls stay readable.
+  useEffect(() => { if (!canEdit) setSelectedTaskId(null); }, [canEdit]);
+
+  useReminders(state.tasks, state.plans, remindersOn && canEdit);
 
   const toggleReminders = useCallback(async () => {
     if (remindersOn) {
-      localStorage.setItem('planner_reminders', '0');
+      const stored = writeSetting('planner_reminders', '0');
       setRemindersOn(false);
-      addToast('Daily reminders turned off', 'info');
+      addToast(stored ? 'Daily reminders turned off' : 'Daily reminders turned off for this tab; browser storage is unavailable', 'info');
       return;
     }
     if (typeof Notification === 'undefined') {
       addToast('Notifications are not supported in this browser', 'error');
       return;
     }
-    const permission = await Notification.requestPermission();
+    let permission;
+    try { permission = await Notification.requestPermission(); }
+    catch { addToast('Notification permission is unavailable', 'error'); return; }
     if (permission === 'granted') {
-      localStorage.setItem('planner_reminders', '1');
-      localStorage.removeItem('planner_reminded_on'); // allow an immediate first summary
+      const stored = writeSetting('planner_reminders', '1');
+      removeSetting('planner_reminded_on'); // allow an immediate first summary
       setRemindersOn(true);
-      addToast("Daily reminders on — you'll get a summary of overdue and due-today tasks", 'success');
+      addToast(stored ? "Daily reminders on — you'll get a summary of overdue and due-today tasks" : 'Daily reminders on for this tab; browser storage is unavailable', stored ? 'success' : 'info');
     } else {
       addToast('Notification permission was denied', 'error');
     }
@@ -99,6 +110,7 @@ function AppInner() {
   // Global keyboard shortcuts
   useEffect(() => {
     const handler = (e) => {
+      if (!canEdit) return;
       const tag = document.activeElement?.tagName;
       const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
@@ -136,7 +148,7 @@ function AppInner() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [currentPlanId, currentView, dispatch, createTaskInFirstBucket, createBucket]);
+  }, [currentPlanId, currentView, dispatch, createTaskInFirstBucket, createBucket, canEdit]);
 
   const handleTaskClick = useCallback((task) => {
     setSelectedTaskId(task.id);
@@ -168,6 +180,7 @@ function AppInner() {
 
   // Hash → app state (on load + browser back/forward).
   useEffect(() => {
+    if (!canEdit) return;
     const apply = () => {
       const s = stateRef.current;
       const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -192,19 +205,20 @@ function AppInner() {
     window.addEventListener('hashchange', apply);
     if (window.location.hash && window.location.hash !== '#/') apply();
     return () => window.removeEventListener('hashchange', apply);
-  }, [dispatch]);
+  }, [dispatch, canEdit]);
 
   // App state → hash. Skip the first run when a deep link is already present so
   // the hash → state effect can consume it.
   const firstHashWrite = useRef(true);
   useEffect(() => {
+    if (!canEdit) { firstHashWrite.current = true; return; }
     if (firstHashWrite.current) {
       firstHashWrite.current = false;
       if (window.location.hash && window.location.hash !== '#/') return;
     }
     const target = buildHash();
     if (window.location.hash !== target) window.location.hash = target;
-  }, [buildHash]);
+  }, [buildHash, canEdit]);
 
   // Command palette entries.
   const paletteEntries = useMemo(() => {
@@ -250,14 +264,35 @@ function AppInner() {
 
   return (
     <div className="flex flex-col h-screen bg-gray-50 dark:bg-gray-950 overflow-hidden">
-      <TopNav onMembersOpen={() => setMembersOpen(true)} onStatsOpen={() => setStatsOpen(true)} onMenuClick={() => setMobileSidebarOpen(true)} onShortcutsOpen={() => setShortcutsOpen(true)} onLabelsOpen={() => setLabelsOpen(true)} onPrioritiesOpen={() => setPrioritiesOpen(true)} remindersOn={remindersOn} onToggleReminders={toggleReminders} toast={toast} />
-
-      {saveFailed && (
-        <div role="alert" className="flex-shrink-0 bg-red-600 text-white text-sm px-4 py-1.5 text-center">
-          Changes aren&apos;t being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
+      {!canEdit && ownership !== 'writer' && (
+        <div role="status" aria-label="Read-only workspace" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 p-3 text-sm">
+          <p>{ownership === 'pending' ? 'Checking workspace ownership. Editing is unavailable until this tab has the workspace lock.' : ownership === 'readonly' ? 'Read-only workspace. Another tab is editing. This tab will load the latest saved workspace when editing becomes available.' : 'Read-only workspace. Safe browser coordination is unavailable. Use a browser with Web Locks on localhost or HTTPS to edit.'}</p>
+          <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="mt-2 underline font-semibold">Export workspace backup</button>
         </div>
       )}
-
+      {recoveryRaw !== null && (
+        <div role="alert" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 p-3 text-sm">
+          <p>The stored workspace could not be read. Its original data has not been replaced. Export the raw backup before choosing whether to reset.</p>
+          <div className="flex flex-wrap gap-4 mt-2">
+            <button onClick={() => downloadRawBackup(recoveryRaw)} className="underline font-semibold">Export raw stored data</button>
+            <button onClick={() => setResetConfirmOpen(true)} disabled={ownership !== 'writer'} className="underline font-semibold disabled:opacity-50">Reset unreadable workspace</button>
+          </div>
+        </div>
+      )}
+      {saveFailed && (
+        <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-2 text-center">
+          Changes aren&apos;t being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
+          <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold ml-2">Export current workspace</button>
+        </div>
+      )}
+      {unsavedWorkspaces.length > 0 && (
+        <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-2">
+          <p>Earlier edits could not be saved or conflict with newer workspace content. The current workspace is preserved. Export these separate copies to recover your earlier edits.</p>
+          {unsavedWorkspaces.map((snapshot, index) => <button key={index} onClick={() => downloadBackup(snapshot, SCHEMA_VERSION)} className="underline font-semibold mr-4 mt-1">Export unsaved workspace {index + 1}</button>)}
+        </div>
+      )}
+      <div {...(!canEdit ? { inert: '' } : {})} className="flex flex-col flex-1 min-h-0">
+      <TopNav onMembersOpen={() => setMembersOpen(true)} onStatsOpen={() => setStatsOpen(true)} onMenuClick={() => setMobileSidebarOpen(true)} onShortcutsOpen={() => setShortcutsOpen(true)} onLabelsOpen={() => setLabelsOpen(true)} onPrioritiesOpen={() => setPrioritiesOpen(true)} remindersOn={remindersOn} onToggleReminders={toggleReminders} toast={toast} />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar toast={toast} mobileOpen={mobileSidebarOpen} onClose={() => setMobileSidebarOpen(false)} />
 
@@ -269,7 +304,7 @@ function AppInner() {
           ) : currentView === 'gantt' && currentPlanId ? (
             <GanttView onTaskClick={handleTaskClick} />
           ) : currentView === 'schedule' && currentPlanId ? (
-            <ScheduleView onTaskClick={handleTaskClick} />
+            <ScheduleView onTaskClick={handleTaskClick} taskDetailOpen={!!selectedTaskId} />
           ) : (
             <BoardView onTaskClick={handleTaskClick} toast={toast} />
           )}
@@ -291,6 +326,8 @@ function AppInner() {
 
       {/* Toasts */}
       <ToastContainer toasts={toasts} onRemove={removeToast} />
+      </div>
+      <ConfirmDialog open={resetConfirmOpen} onClose={() => setResetConfirmOpen(false)} onConfirm={() => { resetWorkspace(); setResetConfirmOpen(false); }} title="Reset unreadable workspace?" message="This replaces the unreadable workspace with example data. Export the raw stored data first if you may need it. This cannot be undone." confirmLabel="Reset workspace" />
     </div>
   );
 }
