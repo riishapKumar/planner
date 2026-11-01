@@ -648,9 +648,16 @@ export function PlannerProvider({ children }) {
     };
     const onPageShow = (event) => { if (event.persisted) acquire(); };
     const onStorage = (event) => {
-      if (event.key !== STORAGE_KEY || leaseRef.current?.ownsLock) return;
+      if ((event.key !== STORAGE_KEY && event.key !== null) || leaseRef.current?.ownsLock) return;
       const loaded = load();
-      if (loaded.state) baseDispatch({ type: 'LOAD_WORKSPACE', payload: loaded.state });
+      storageReadableRef.current = loaded.problem !== 'unavailable';
+      setSaveFailed(loaded.problem === 'unavailable');
+      if (loaded.problem === 'unavailable') return; // retain the last recoverable bytes and visible snapshot
+      recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
+      setRecoveryRaw(recoveryRef.current);
+      if (loaded.state || loaded.problem === null) {
+        baseDispatch({ type: 'LOAD_WORKSPACE', payload: loaded.state || seedState() });
+      }
     };
     acquire();
     window.addEventListener('pagehide', release);

@@ -15,11 +15,13 @@ function seed(title = 'Original task') {
 }
 
 function Probe({ name, taskId }) {
-  const { state, dispatch, canEdit, ownership, unsavedWorkspaces } = usePlanner();
+  const { state, dispatch, canEdit, ownership, unsavedWorkspaces, recoveryRaw, saveFailed } = usePlanner();
   return <section aria-label={name}>
     <span data-testid={`${name}-title`}>{state.tasks[taskId]?.title}</span>
     <span data-testid={`${name}-permission`}>{canEdit ? 'editable' : ownership}</span>
     <span data-testid={`${name}-unsaved`}>{unsavedWorkspaces.map(snapshot => snapshot.tasks[taskId]?.title).join(',')}</span>
+    <span data-testid={`${name}-raw`}>{recoveryRaw ?? 'none'}</span>
+    <span data-testid={`${name}-save-failed`}>{String(saveFailed)}</span>
     <button onClick={() => dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, title: name } })}>Edit {name}</button>
     <button onClick={() => dispatch({ type: 'TOGGLE_DARK' })}>Preference {name}</button>
   </section>;
@@ -136,5 +138,32 @@ describe('workspace ownership at persistence boundaries', () => {
     await waitFor(() => expect(screen.getByTestId('Unsaved edit-permission')).toHaveTextContent('editable'));
     expect(screen.getByTestId('Unsaved edit-title')).toHaveTextContent('Saved elsewhere');
     expect(screen.getByTestId('Unsaved edit-unsaved')).toHaveTextContent('Unsaved edit');
+  });
+
+  it('refreshes reader recovery diagnostics after another tab replaces unreadable data, preserving bytes if reads fail', () => {
+    const { state, taskId } = seed('Recovered by another tab');
+    const raw = '{unreadable original';
+    localStorage.setItem('planner_v1', raw);
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+    const view = render(<PlannerProvider><Probe name="reader" taskId={taskId} /></PlannerProvider>);
+    expect(screen.getByTestId('reader-raw')).toHaveTextContent(raw);
+
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Storage denied'); });
+    try { fireEvent(window, new StorageEvent('storage', { key: 'planner_v1' })); }
+    finally { get.mockRestore(); }
+    expect(screen.getByTestId('reader-raw')).toHaveTextContent(raw);
+    expect(screen.getByTestId('reader-save-failed')).toHaveTextContent('true');
+
+    localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state }));
+    const set = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      fireEvent(window, new StorageEvent('storage', { key: 'planner_v1' }));
+      expect(screen.getByTestId('reader-title')).toHaveTextContent('Recovered by another tab');
+      expect(screen.getByTestId('reader-raw')).toHaveTextContent('none');
+      expect(screen.getByTestId('reader-save-failed')).toHaveTextContent('false');
+      expect(screen.getByTestId('reader-permission')).toHaveTextContent('unsupported');
+      view.unmount();
+      expect(set).not.toHaveBeenCalled();
+    } finally { set.mockRestore(); }
   });
 });

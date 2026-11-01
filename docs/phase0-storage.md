@@ -49,11 +49,16 @@ late grants after cleanup, missing/denied APIs, and locked or unavailable reset.
 Provider integration covers rejected reader edits/preferences, stale-reader
 unmount, writer unmount flush, pagehide and BFCache restoration, latest-state
 reload, unsaved-copy retention, unsupported-API no-write behavior, raw reset
-confirmation, startup storage denial, and ancillary reminder-storage denial.
+confirmation, startup storage denial, reader recovery-diagnostic refresh after
+another tab resets/imports, and ancillary reminder-storage denial. A denied
+reader refresh retains the last recoverable raw bytes; a later successful read
+clears stale diagnostics without granting ownership or writing a snapshot.
 
-The complete suite passes **817 tests across 37 files** (the original 803 plus
+The initial complete suite passed **817 tests across 37 files** (the original 803 plus
 14 ownership/recovery/reminder cases), with zero lint warnings and a successful
-production build. `git diff --check` passes. The final integrated counts, actual Chromium/WebKit
+production build. The reader-diagnostic follow-up adds one regression test;
+its focused lease/provider run passes all 14 cases, lint and `git diff --check`.
+The final integrated counts, actual Chromium/WebKit
 two-tab results, themes/viewports, screenshots/traces, final SHA and CI status
 belong to the root Phase 0 acceptance record; this document does not claim those
 browser checks have already passed.
