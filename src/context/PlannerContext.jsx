@@ -604,6 +604,19 @@ export function PlannerProvider({ children }) {
     setUnsavedWorkspaces(previous => previous.includes(snapshot) ? previous : [...previous, snapshot]);
   }, []);
 
+  const exposeReleasedConflicts = useCallback((latest, final = false) => {
+    releasedDraftsRef.current = releasedDraftsRef.current.filter(candidate => {
+      if (releasedDraftConflicts(candidate, latest)) {
+        retainUnsaved(candidate.snapshot);
+        return false;
+      }
+      // Matching saved text can still change while a different tab owns the
+      // lock. Keep that candidate until either a conflict is exposed or this
+      // tab acquires ownership and its current load is authoritative.
+      return !final;
+    });
+  }, [retainUnsaved]);
+
   const getWorkspaceSnapshot = useCallback(() => {
     const { snapshot, conflicts } = mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values());
     for (const entry of conflicts) {
@@ -687,10 +700,7 @@ export function PlannerProvider({ children }) {
         onAcquire: () => {
           const loaded = load();
           const latest = loaded.state || seedState();
-          for (const candidate of releasedDraftsRef.current) {
-            if (releasedDraftConflicts(candidate, latest)) retainUnsaved(candidate.snapshot);
-          }
-          releasedDraftsRef.current = [];
+          exposeReleasedConflicts(latest, true);
           // Never let a cached editor register or replay its old local text
           // against the freshly loaded owner's workspace.
           taskDraftsRef.current.clear();
@@ -725,9 +735,7 @@ export function PlannerProvider({ children }) {
       leaseRef.current?.release();
       setOwnership('pending');
     };
-    const onPageShow = (event) => { if (event.persisted) acquire(); };
-    const onStorage = (event) => {
-      if ((event.key !== STORAGE_KEY && event.key !== null) || leaseRef.current?.ownsLock) return;
+    const refreshReader = () => {
       const loaded = load();
       storageReadableRef.current = loaded.problem !== 'unavailable';
       setSaveFailed(loaded.problem === 'unavailable');
@@ -735,8 +743,21 @@ export function PlannerProvider({ children }) {
       recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
       setRecoveryRaw(recoveryRef.current);
       if (loaded.state || loaded.problem === null) {
-        baseDispatch({ type: 'LOAD_WORKSPACE', payload: loaded.state || seedState() });
+        const latest = loaded.state || seedState();
+        exposeReleasedConflicts(latest);
+        baseDispatch({ type: 'LOAD_WORKSPACE', payload: latest });
       }
+    };
+    const onPageShow = (event) => {
+      if (!event.persisted) return;
+      // Storage events may have been deferred or omitted while cached. Read
+      // now so recovery export does not wait for the other writer to close.
+      if (!leaseRef.current?.ownsLock) refreshReader();
+      acquire();
+    };
+    const onStorage = (event) => {
+      if ((event.key !== STORAGE_KEY && event.key !== null) || leaseRef.current?.ownsLock) return;
+      refreshReader();
     };
     acquire();
     window.addEventListener('pagehide', release);
@@ -748,7 +769,7 @@ export function PlannerProvider({ children }) {
       window.removeEventListener('storage', onStorage);
       release();
     };
-  }, [flush, retainUnsaved]);
+  }, [flush, retainUnsaved, exposeReleasedConflicts]);
 
   useEffect(() => {
     clearTimeout(saveRef.current);

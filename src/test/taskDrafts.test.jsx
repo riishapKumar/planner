@@ -134,6 +134,47 @@ describe('focused task text persistence', () => {
     expect(saved().tasks[taskId].title).toBe('Saved by the next owner');
   });
 
+  it.each(['storage event', 'BFCache pageshow'])('exposes successful-release conflicts while another writer still owns the workspace via %s', async refresh => {
+    const user = userEvent.setup();
+    const { taskId } = seed();
+    render(<PlannerProvider><Probe taskId={taskId} /></PlannerProvider>);
+    await user.click(screen.getByRole('button', { name: 'Stage' }));
+    fireEvent(window, new Event('pagehide'));
+    const originalLock = (await import('../utils/workspaceLease')).WORKSPACE_LOCK;
+    let releaseOther;
+    let granted;
+    const otherGranted = new Promise(resolve => { granted = resolve; });
+    const otherWriter = navigator.locks.request(originalLock, { mode: 'exclusive' }, () => {
+      granted();
+      return new Promise(resolve => { releaseOther = resolve; });
+    });
+    await otherGranted;
+    // First restoration reads matching text but must retain its candidate:
+    // another owner can still change that field while this tab waits.
+    if (refresh === 'storage event') restore();
+    const latest = saved();
+    latest.tasks[taskId].title = 'Newer content while waiting';
+    localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state: latest }));
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      if (refresh === 'storage event') fireEvent(window, new StorageEvent('storage', { key: 'planner_v1' }));
+      else restore();
+      await waitFor(() => expect(screen.getByTestId('permission')).toHaveTextContent('false'));
+      expect(screen.getByTestId('canonical')).toHaveTextContent('Newer content while waiting');
+      expect(screen.getByTestId('recovery')).toHaveTextContent('Focused title');
+      await user.click(screen.getByRole('button', { name: 'Stage' }));
+      expect(saved().tasks[taskId].title).toBe('Newer content while waiting');
+      expect(writes).not.toHaveBeenCalled();
+    } finally {
+      writes.mockRestore();
+      releaseOther();
+      await otherWriter;
+    }
+    await waitFor(() => expect(screen.getByTestId('permission')).toHaveTextContent('true'));
+    expect(screen.getByTestId('canonical')).toHaveTextContent('Newer content while waiting');
+    expect(screen.getByTestId('recovery')).toHaveTextContent('Focused title');
+  });
+
   it('rejects stale staging after release and does not produce a conflict copy when saved text still matches', async () => {
     const user = userEvent.setup();
     const { taskId } = seed();

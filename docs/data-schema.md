@@ -440,7 +440,9 @@ keeps one history entry per completed text edit rather than per typed character.
 
 Releasing ownership retains a candidate for a still-dirty focused editor, even
 if its last save succeeded. Reacquisition loads the current workspace and compares
-the candidate's touched fields. Different newer text wins; the previous draft
+the candidate's touched fields. Read-only storage refreshes and BFCache restoration
+also compare against the latest saved state, so a conflicting copy is exportable
+while another writer remains open. Different newer text wins; the previous draft
 remains available as a separate workspace export. Failed saves and same-tab
 conflicts also retain separate recoverable snapshots. No automatic merge occurs.
 An ownership/load epoch resets cached editor text; losing edit permission closes

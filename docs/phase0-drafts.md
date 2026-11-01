@@ -24,6 +24,13 @@ a successful save: if another owner changes a touched field before restoration,
 the newer saved value is loaded and the old focused text remains recoverable.
 No stale draft is replayed into the new owner's workspace.
 
+A follow-up closes the read-only recovery-access gap: storage refresh and a
+BFCache pageshow compare retained successful-release candidates before ownership
+is available, making a conflicting copy exportable while the other writer is
+still open. A matching candidate stays pending for later writes; final ownership
+loads settle it. Provider regressions cover both refresh paths and verify no
+reader write or stale replay.
+
 The current-workspace export uses the draft-aware snapshot in the toolbar,
 failure banners and editor. The editor has its own persistent save-failure
 warning/export so phone users can reach it. ErrorBoundary's existing emergency
