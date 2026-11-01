@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { format, isSameMonth, isToday, parseISO } from 'date-fns';
 import { usePlanner } from '../../context/PlannerContext';
@@ -32,7 +32,7 @@ function ScheduleTaskList({ tasks, priorities, onTaskClick }) {
     <ul className="space-y-2">
       {tasks.map(task => (
         <li key={task.id}>
-          <button onClick={() => onTaskClick(task)} aria-label={taskName(task, priorities[task.priority])}
+          <button onClick={event => onTaskClick(task, event.currentTarget)} aria-label={taskName(task, priorities[task.priority])}
             className="w-full text-left p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
             <span className={`block text-sm font-medium text-gray-800 dark:text-gray-100 break-words [overflow-wrap:anywhere] ${task.completed ? 'line-through' : ''}`}>{task.title}</span>
             <span className="flex items-center gap-2 flex-wrap mt-1.5">
@@ -52,6 +52,20 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
   const [date, setDate] = useState(new Date());
   const [overflowDate, setOverflowDate] = useState(null);
   const mobile = useMobileAgenda();
+  const taskTriggerRef = useRef(null);
+
+  const openTask = (task, trigger) => {
+    // Capture before making the Schedule inert: browsers can move focus to the
+    // body immediately, before the drawer's passive focus effect runs.
+    taskTriggerRef.current = trigger;
+    onTaskClick(task);
+  };
+  useEffect(() => {
+    if (taskDetailOpen || !taskTriggerRef.current) return;
+    const trigger = taskTriggerRef.current;
+    taskTriggerRef.current = null;
+    if (trigger.isConnected) trigger.focus();
+  }, [taskDetailOpen]);
 
   const year = date.getFullYear();
   const month = date.getMonth();
@@ -105,7 +119,7 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
                 <h2 id={`agenda-${key}`} className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                   <time dateTime={key}>{format(parseISO(key), 'EEEE, MMMM d')}{isToday(parseISO(key)) ? ' · Today' : ''}</time>
                 </h2>
-                <ScheduleTaskList tasks={byDay[key]} priorities={state.priorities} onTaskClick={onTaskClick} />
+                <ScheduleTaskList tasks={byDay[key]} priorities={state.priorities} onTaskClick={openTask} />
               </section>
             ))}
           </div>
@@ -133,7 +147,7 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
                         const priority = state.priorities[task.priority];
                         const c = safeColor(priority?.color || '#9ca3af');
                         return (
-                          <button key={task.id} onClick={() => onTaskClick(task)} aria-label={taskName(task, priority)} title={task.title}
+                          <button key={task.id} onClick={event => openTask(task, event.currentTarget)} aria-label={taskName(task, priority)} title={task.title}
                             className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-800 dark:text-gray-100 ${task.completed ? 'line-through' : ''}`}
                             style={{ backgroundColor: c + '20', border: `1px solid ${c}40`, borderLeft: `3px solid ${c}` }}>
                             {task.title}
@@ -171,7 +185,7 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
       <Modal open={!!overflowDate} onClose={() => setOverflowDate(null)}
         title={overflowDate ? `Tasks for ${format(parseISO(overflowDate), 'MMMM d, yyyy')}` : ''}>
         <div className="p-4">
-          <ScheduleTaskList tasks={byDay[overflowDate] || []} priorities={state.priorities} onTaskClick={onTaskClick} />
+          <ScheduleTaskList tasks={byDay[overflowDate] || []} priorities={state.priorities} onTaskClick={openTask} />
           {overflowDate && !byDay[overflowDate]?.length && <p className="text-sm text-gray-500 dark:text-gray-400">No matching tasks remain on this date.</p>}
         </div>
       </Modal>
