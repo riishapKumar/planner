@@ -120,9 +120,10 @@ light-desktop 200% zoom case failed once before passing on retry. That is not a
 clean first-attempt result. The final integration acceptance record tracks the
 investigation and the replacement exact-head verification.
 
-The [Phase 0 acceptance record](docs/phase0-acceptance.md) records starting
-branches, reproduced defects, measurements, verification results and known
-limits. The [dependency review](docs/phase0-dependencies.md) classifies audit
+The [final Phase 0 integration record](docs/phase0-final-integration.md) records
+preserved branches, focused-draft corrections, zoom measurements, verification
+results and known limits. The [earlier acceptance record](docs/phase0-acceptance.md)
+is superseded history. The [dependency review](docs/phase0-dependencies.md) classifies audit
 findings and retains the open development-dependency finding DEP-02. The
 [follow-up ledger](docs/phase0-followups.md) separates accepted product decisions
 from unconfirmed UX concerns. Phase 0 is complete only after the final

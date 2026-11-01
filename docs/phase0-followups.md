@@ -3,7 +3,7 @@
 This ledger separates accepted product scope from concerns that still need
 reproduction. It does not declare Phase 0 complete. The final integration PR
 requires review and explicit merge approval, followed by verification of the
-resulting main commit. The [acceptance record](phase0-acceptance.md) owns the
+resulting main commit. The [final integration record](phase0-final-integration.md) owns the
 focused-editor draft-loss correction, zoom investigation, exact-head results,
 and final readiness recommendation.
 
