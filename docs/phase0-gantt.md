@@ -64,13 +64,37 @@ jsdom does not paint. Real-browser checks remain required alongside it.
   name/timeline cell pair had identical Y coordinates, and names stayed pinned
   to the chart's left edge. Mobile/desktop screenshots were inspected.
 
+## Browser regression coverage
+
+`e2e/gantt.spec.js` adds six journeys using the shared deterministic fixture and
+isolated browser contexts. Chromium verified 20 relevant cases across both themes
+at desktop (1440px) and emulated phone (390px) sizes; four mouse/touch cases were
+intentionally excluded where the input mode does not apply. WebKit verified the
+same applicable journeys (18 cases across full and targeted runs; six deliberate
+input-mode exclusions). Final combined-suite/CI results belong to the integration
+acceptance record.
+
+Coverage includes compact/collapsed names, phone tap to the existing editor,
+internal scrolling, row alignment with 25 tasks, zoom and bucket collapse, real Tab
+navigation and visible focus, native Enter/Space on dated bars and milestones,
+mouse date changes, pointer cancellation, local-date changes through the editor,
+and measured progress layers in default and hover states. Chromium phone checks
+send real CDP touch events starting on a bar, verify native horizontal panning,
+and read unchanged dates through the editor afterward. The mouse-cancellation
+check injects `pointercancel` into a real captured mouse gesture because
+Playwright has no mouse cancellation method.
+
+Mobile WebKit does not support Playwright's `mouse.wheel`, so its alignment case
+uses the named viewport's native keyboard scrolling. Touch panning is therefore
+verified with Chromium, not claimed as physical Safari/iPhone testing. Failure
+traces/screenshots and unexpected-browser-error assertions use the shared harness.
+
 ## Integration acceptance and limitations
 
-The root browser suite must additionally cover the combined app's editor, real
-Tab navigation, mouse date changes/cancellation, touch scrolling, WebKit and
-desktop 200% zoom. The responsive checks above are browser/device emulation,
-not tests on a physical phone. Touch/pen deliberately reschedule through the
-existing editor rather than dragging. No new scheduling features were added.
+The root browser suite must still verify the combined application and desktop
+200% zoom. All phone checks here use browser/device emulation, not a physical
+phone. Touch/pen deliberately reschedule through the existing editor rather than
+dragging. No new scheduling features were added.
 
 Persistence stays schema version 5. This increment changes neither canonical
 task data nor migration/ownership policy. CI status and the final pushed SHA are
