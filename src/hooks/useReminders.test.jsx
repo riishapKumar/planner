@@ -69,4 +69,14 @@ describe('useReminders', () => {
     renderHook(() => useReminders(two, plans, true));
     expect(MockNotification.calls[0].options.body).toBe('2 overdue tasks · 1 due today');
   });
+
+  it('handles denied settings storage and avoids repeated notifications within the tab', () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
+    try {
+      const { rerender } = renderHook(({ t }) => useReminders(t, plans, true), { initialProps: { t: baseTasks } });
+      rerender({ t: { ...baseTasks } });
+      expect(MockNotification.calls).toHaveLength(1);
+    } finally { get.mockRestore(); set.mockRestore(); }
+  });
 });

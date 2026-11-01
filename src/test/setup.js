@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom';
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { createTestLocks } from './locks';
+
+beforeEach(() => {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: createTestLocks() });
+});
 
 // jsdom doesn't implement these; some UI libs touch them.
 if (!window.matchMedia) {
