@@ -7,7 +7,7 @@ import { downloadBackup } from '../../utils/backup';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
 
 export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpen, onLabelsOpen, onPrioritiesOpen, remindersOn, onToggleReminders, toast }) {
-  const { state, dispatch, canUndo, canRedo, getPlanStats } = usePlanner();
+  const { state, dispatch, canUndo, canRedo, getPlanStats, getWorkspaceSnapshot } = usePlanner();
   const { darkMode, currentPlanId, plans, currentView } = state;
   const [searchFocused, setSearchFocused] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -52,7 +52,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
   const stats = currentPlanId ? getPlanStats(currentPlanId) : null;
 
   const handleExport = () => {
-    downloadBackup(state, SCHEMA_VERSION);
+    downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION);
     setOverflowOpen(false);
   };
 

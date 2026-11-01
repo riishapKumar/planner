@@ -5,6 +5,7 @@ import { defaultPriorities } from '../utils/colors';
 import { normalizeState } from './normalize';
 import { createWorkspaceLease } from '../utils/workspaceLease';
 import { rememberWorkspace } from '../utils/storage';
+import { stageTextDraft, mergeTextDrafts, recoveryDraftSnapshot, releasedDraftConflicts } from '../utils/taskDrafts';
 
 // Re-exported so existing importers (tests, migrate callers) keep working after
 // the two-pass implementation moved into its own module.
@@ -589,30 +590,93 @@ export function PlannerProvider({ children }) {
   const [ownership, setOwnership] = useState('pending');
   const [recoveryRaw, setRecoveryRaw] = useState(initialLoad.problem === 'unreadable' ? initialLoad.raw : null);
   const [unsavedWorkspaces, setUnsavedWorkspaces] = useState([]);
+  const [draftEpoch, setDraftEpoch] = useState(0);
+  const taskDraftsRef = useRef(new Map());
+  const releasedDraftsRef = useRef([]);
   const leaseRef = useRef(null);
   const storageReadableRef = useRef(true);
   const recoveryRef = useRef(recoveryRaw);
   const saveRef = useRef(null);
   const latestStateRef = useRef(state);
-  // Synced after commit rather than during render. The only reader is the
-  // pagehide/unmount flush, which runs long after effects, so it still sees
-  // the newest committed state.
-  useEffect(() => { latestStateRef.current = state; rememberWorkspace(state); });
+  const lastFlushSnapshotRef = useRef(state);
+
+  const retainUnsaved = useCallback(snapshot => {
+    setUnsavedWorkspaces(previous => previous.includes(snapshot) ? previous : [...previous, snapshot]);
+  }, []);
+
+  const getWorkspaceSnapshot = useCallback(() => {
+    const { snapshot, conflicts } = mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values());
+    for (const entry of conflicts) {
+      retainUnsaved(recoveryDraftSnapshot(entry));
+      taskDraftsRef.current.delete(entry.taskId);
+    }
+    if (conflicts.length) setDraftEpoch(value => value + 1);
+    rememberWorkspace(snapshot);
+    return snapshot;
+  }, [retainUnsaved]);
+
+  // A queued blur commit is not yet the committed React snapshot. Keep its
+  // overlay until those exact values are observed, so lifecycle saves cannot
+  // fall into the dispatch-before-commit gap.
+  useEffect(() => {
+    latestStateRef.current = state;
+    for (const entry of taskDraftsRef.current.values()) {
+      const task = state.tasks[entry.taskId];
+      if (task && Object.entries(entry.values).every(([field, value]) => (task[field] ?? '') === value)) {
+        taskDraftsRef.current.delete(entry.taskId);
+      }
+    }
+    getWorkspaceSnapshot();
+  }, [state, getWorkspaceSnapshot]);
 
   const canEdit = ownership === 'writer' && recoveryRaw === null;
+
+  const commitTaskDraft = useCallback(taskId => {
+    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return;
+    const entry = taskDraftsRef.current.get(taskId);
+    if (!entry || entry.committing) return;
+    const current = latestStateRef.current.tasks[taskId];
+    if (mergeTextDrafts(latestStateRef.current, [entry]).conflicts.length) { getWorkspaceSnapshot(); return; }
+    const lastPending = entry.pendingCommits.at(-1);
+    const fields = Object.fromEntries(Object.entries(entry.values).filter(([field, value]) =>
+      (current[field] ?? '') !== value || (lastPending && field in lastPending && lastPending[field] !== value)));
+    if (!Object.keys(fields).length) { taskDraftsRef.current.delete(taskId); return; }
+    entry.committing = true;
+    entry.pendingCommits.push({ ...entry.values });
+    baseDispatch({ type: 'UPDATE_TASK', payload: { id: taskId, ...fields } });
+  }, [getWorkspaceSnapshot]);
+
   const dispatch = useCallback(action => {
-    // Guard the actual lease, not a render-time boolean: pagehide revokes it
-    // synchronously before a queued event or stale closure can dispatch.
-    if (leaseRef.current?.ownsLock && recoveryRef.current === null) baseDispatch(action);
-  }, []);
+    // Guard the live lease. Undo/import/delete intentionally replace content;
+    // settle the current text edit as one history entry before that action and
+    // invalidate its overlay so it cannot replay over reverted/imported data.
+    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return;
+    if (['UNDO', 'REDO', 'IMPORT_STATE', 'DELETE_TASK', 'DELETE_BUCKET', 'DELETE_PLAN'].includes(action.type)) {
+      for (const id of taskDraftsRef.current.keys()) commitTaskDraft(id);
+      taskDraftsRef.current.clear();
+      setDraftEpoch(value => value + 1);
+    }
+    baseDispatch(action);
+  }, [commitTaskDraft]);
 
   const flush = useCallback(() => {
     clearTimeout(saveRef.current);
     if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return null;
-    const saved = storageReadableRef.current && save(latestStateRef.current);
+    const snapshot = getWorkspaceSnapshot();
+    lastFlushSnapshotRef.current = snapshot;
+    const saved = storageReadableRef.current && save(snapshot);
     setSaveFailed(!saved);
     return saved;
-  }, []);
+  }, [getWorkspaceSnapshot]);
+
+  const stageTaskDraft = useCallback((taskId, field, value) => {
+    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return false;
+    if (!stageTextDraft(taskDraftsRef.current, latestStateRef.current, taskId, field, value, new Date().toISOString())) return false;
+    rememberWorkspace(mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values()).snapshot);
+    clearTimeout(saveRef.current);
+    saveRef.current = setTimeout(flush, 300);
+    return true;
+  }, [flush]);
 
   useEffect(() => {
     const acquire = () => {
@@ -623,6 +687,14 @@ export function PlannerProvider({ children }) {
         onAcquire: () => {
           const loaded = load();
           const latest = loaded.state || seedState();
+          for (const candidate of releasedDraftsRef.current) {
+            if (releasedDraftConflicts(candidate, latest)) retainUnsaved(candidate.snapshot);
+          }
+          releasedDraftsRef.current = [];
+          // Never let a cached editor register or replay its old local text
+          // against the freshly loaded owner's workspace.
+          taskDraftsRef.current.clear();
+          setDraftEpoch(value => value + 1);
           storageReadableRef.current = loaded.problem !== 'unavailable';
           recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
           setRecoveryRaw(recoveryRef.current);
@@ -639,10 +711,17 @@ export function PlannerProvider({ children }) {
       });
     };
     const release = () => {
-      if (flush() === false) {
-        const snapshot = latestStateRef.current;
-        setUnsavedWorkspaces(previous => previous.includes(snapshot) ? previous : [...previous, snapshot]);
+      const saved = flush();
+      const fields = Array.from(taskDraftsRef.current.values(), entry => ({ taskId: entry.taskId, values: { ...entry.values } }));
+      if (saved === false) retainUnsaved(lastFlushSnapshotRef.current);
+      else if (saved === true && fields.length) {
+        // Even a successful release can leave a dirty local editor in BFCache.
+        // Keep its candidate until reacquisition compares the touched fields
+        // with the new owner's saved values, instead of silently dropping it.
+        releasedDraftsRef.current.push({ snapshot: lastFlushSnapshotRef.current, fields });
       }
+      taskDraftsRef.current.clear();
+      setDraftEpoch(value => value + 1);
       leaseRef.current?.release();
       setOwnership('pending');
     };
@@ -669,7 +748,7 @@ export function PlannerProvider({ children }) {
       window.removeEventListener('storage', onStorage);
       release();
     };
-  }, [flush]);
+  }, [flush, retainUnsaved]);
 
   useEffect(() => {
     clearTimeout(saveRef.current);
@@ -680,6 +759,9 @@ export function PlannerProvider({ children }) {
   const resetWorkspace = useCallback(() => {
     if (!leaseRef.current?.ownsLock || recoveryRef.current === null) return;
     const latest = seedState();
+    taskDraftsRef.current.clear();
+    releasedDraftsRef.current = [];
+    setDraftEpoch(value => value + 1);
     recoveryRef.current = null;
     setRecoveryRaw(null);
     latestStateRef.current = latest;
@@ -736,8 +818,8 @@ export function PlannerProvider({ children }) {
     [state.priorities]);
 
   const value = useMemo(
-    () => ({ state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
-    [state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
+    () => ({ state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
+    [state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
   );
 
   return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;

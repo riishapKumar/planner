@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 
 function AppInner() {
-  const { state, dispatch, getBucketsForPlan, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, resetWorkspace } = usePlanner();
+  const { state, dispatch, getBucketsForPlan, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
   const { currentView, currentPlanId } = state;
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -42,6 +42,11 @@ function AppInner() {
   const [remindersOn, setRemindersOn] = useState(() => readSetting('planner_reminders') === '1');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const { toasts, addToast, removeToast } = useToast();
+
+  // A full-width inert drawer still paints over the read-only notice/export on
+  // phones. Ownership release has already captured its draft synchronously;
+  // close the cached editor so the read-only recovery controls stay readable.
+  useEffect(() => { if (!canEdit) setSelectedTaskId(null); }, [canEdit]);
 
   useReminders(state.tasks, state.plans, remindersOn && canEdit);
 
@@ -262,7 +267,7 @@ function AppInner() {
       {!canEdit && ownership !== 'writer' && (
         <div role="status" aria-label="Read-only workspace" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 p-3 text-sm">
           <p>{ownership === 'pending' ? 'Checking workspace ownership. Editing is unavailable until this tab has the workspace lock.' : ownership === 'readonly' ? 'Read-only workspace. Another tab is editing. This tab will load the latest saved workspace when editing becomes available.' : 'Read-only workspace. Safe browser coordination is unavailable. Use a browser with Web Locks on localhost or HTTPS to edit.'}</p>
-          <button onClick={() => downloadBackup(state, SCHEMA_VERSION)} className="mt-2 underline font-semibold">Export workspace backup</button>
+          <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="mt-2 underline font-semibold">Export workspace backup</button>
         </div>
       )}
       {recoveryRaw !== null && (
@@ -277,12 +282,12 @@ function AppInner() {
       {saveFailed && (
         <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-2 text-center">
           Changes aren&apos;t being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
-          <button onClick={() => downloadBackup(state, SCHEMA_VERSION)} className="underline font-semibold ml-2">Export current workspace</button>
+          <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold ml-2">Export current workspace</button>
         </div>
       )}
       {unsavedWorkspaces.length > 0 && (
         <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-2">
-          <p>Earlier edits could not be saved before this tab released ownership. A fresh saved workspace is loaded before editing resumes. Export these unsaved copies to recover your earlier edits.</p>
+          <p>Earlier edits could not be saved or conflict with newer workspace content. The current workspace is preserved. Export these separate copies to recover your earlier edits.</p>
           {unsavedWorkspaces.map((snapshot, index) => <button key={index} onClick={() => downloadBackup(snapshot, SCHEMA_VERSION)} className="underline font-semibold mr-4 mt-1">Export unsaved workspace {index + 1}</button>)}
         </div>
       )}

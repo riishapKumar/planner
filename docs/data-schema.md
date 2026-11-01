@@ -424,6 +424,35 @@ Failed-release snapshots retained by a suspended tab remain available for
 explicit export after restoration; they are never merged into a newer saved
 workspace automatically.
 
+### Focused task text
+
+Task-detail title and description input events synchronously stage a tab-local
+text overlay in the provider. The 300 ms save, export, and lifecycle flush merge
+that overlay into canonical task fields, even while the input retains focus.
+The lifecycle path captures the snapshot before writing or releasing ownership;
+it does not depend on a pagehide React dispatch reaching the committed state.
+
+Blur, Enter, drawer close and navigation commit the text as a grouped undoable
+edit. An overlay stays active until its dispatched values are acknowledged by
+the committed state. Undo/redo, import and deletion settle/invalidate pending
+overlays so old text cannot replay over intentionally replaced content. This
+keeps one history entry per completed text edit rather than per typed character.
+
+Releasing ownership retains a candidate for a still-dirty focused editor, even
+if its last save succeeded. Reacquisition loads the current workspace and compares
+the candidate's touched fields. Different newer text wins; the previous draft
+remains available as a separate workspace export. Failed saves and same-tab
+conflicts also retain separate recoverable snapshots. No automatic merge occurs.
+An ownership/load epoch resets cached editor text; losing edit permission closes
+the drawer so its inert surface cannot obscure read-only status/export on phones.
+
+The failed-save warning and snapshot export are also available inside the task
+editor. These exports and the error-boundary emergency copy include focused
+draft text. Recovery copies are **tab memory only**: they do not survive a real
+reload, tab destruction or browser/process termination unless exported first.
+Normal working-storage reload/navigation uses the synchronously saved canonical
+fields. No draft journal or new persisted field is introduced; schema remains 5.
+
 If Web Locks are unsupported or inaccessible (including an unsuitable browsing
 context), the app is read-only with export. It does not substitute a non-atomic
 localStorage ownership flag. Use a browser with Web Locks on localhost or HTTPS
@@ -439,7 +468,7 @@ It provides neither collaborative merging nor cross-device sync.
 Unreadable JSON or an unsupported future version does not authorize replacement
 of its original bytes. The owner can export those bytes, then explicitly confirm
 a reset to example data. The general error boundary offers raw stored-data export
-and the last committed in-memory snapshot; its reset independently acquires the
+and the current in-memory snapshot including staged task text; its reset independently acquires the
 same exclusive Web Lock, attempts a raw backup before removal, and refuses to
 delete if another writer owns the lock or storage is unavailable.
 

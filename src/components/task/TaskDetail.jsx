@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { X, Trash2, Plus, AlignLeft, MessageSquare, Circle, CheckCircle2, Edit3, PenLine, Archive, Copy } from 'lucide-react';
-import { usePlanner } from '../../context/PlannerContext';
+import { usePlanner, SCHEMA_VERSION } from '../../context/PlannerContext';
 import { LABEL_COLORS, safeColor, foregroundFor } from '../../utils/colors';
 import { formatDateFull } from '../../utils/dates';
 import { generateId, checklistProgress } from '../../utils/helpers';
@@ -12,6 +12,7 @@ import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { MeetingSection } from './MeetingSection';
 import { MemberPicker } from '../ui/MemberPicker';
 import { ColorSwatchGroup } from '../ui/ColorSwatchGroup';
+import { downloadBackup } from '../../utils/backup';
 
 function LabelChip({ label, onRemove }) {
   return (
@@ -156,7 +157,7 @@ function NoteEntry({ note, onEdit, onDelete }) {
 }
 
 export function TaskDetail({ taskId, onClose, toast }) {
-  const { state, dispatch, getBucketsForPlan, getPriorities } = usePlanner();
+  const { state, dispatch, getBucketsForPlan, getPriorities, stageTaskDraft, commitTaskDraft, draftEpoch, saveFailed, getWorkspaceSnapshot } = usePlanner();
   const { tasks, members, labels: labelMap, plans } = state;
   const task = taskId ? tasks[taskId] : null;
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -171,26 +172,20 @@ export function TaskDetail({ taskId, onClose, toast }) {
   const [newLabelColor, setNewLabelColor] = useState(LABEL_COLORS[0]);
   const trapRef = useFocusTrap(!!task);
 
-  // Title/description render from local drafts and commit ONE UPDATE_TASK on
-  // blur/close — dispatching per keystroke re-rendered the whole app and
-  // pushed one undo entry per character (typing 20 chars ate 20 of the 50
-  // undo slots).
+  // Input events synchronously stage text in the provider's persistence overlay.
+  // Local rendering stays cheap; blur/close commits one undoable edit. A fresh
+  // ownership epoch resets cached local text before another tab's data is used.
   const [titleDraft, setTitleDraft] = useState(task?.title ?? '');
   const [descDraft, setDescDraft] = useState(task?.description ?? '');
   useEffect(() => {
     setTitleDraft(task?.title ?? '');
     setDescDraft(task?.description ?? '');
-  }, [taskId, task?.title, task?.description]);
+  }, [taskId, task?.title, task?.description, draftEpoch]);
+  useEffect(() => () => commitTaskDraft(taskId), [taskId, commitTaskDraft]);
 
   const update = (fields) => dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, ...fields } });
 
-  const commitDrafts = () => {
-    if (!task) return;
-    const fields = {};
-    if (titleDraft !== task.title) fields.title = titleDraft;
-    if (descDraft !== (task.description || '')) fields.description = descDraft;
-    if (Object.keys(fields).length) update(fields);
-  };
+  const commitDrafts = () => commitTaskDraft(taskId);
 
   // Every close path commits pending drafts first (unmount doesn't fire blur).
   const handleClose = () => { commitDrafts(); onClose(); };
@@ -300,6 +295,12 @@ export function TaskDetail({ taskId, onClose, toast }) {
       {/* Panel */}
       <div ref={trapRef} role="dialog" aria-modal="true" aria-label={`Task: ${task.title}`} tabIndex={-1}
         className="fixed right-0 top-0 h-full w-full max-w-xl z-50 bg-white dark:bg-gray-900 shadow-2xl flex flex-col animate-slide-in focus:outline-none">
+        {saveFailed && (
+          <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-3">
+            <p>Changes aren&apos;t being saved. Export a backup including the text currently in this editor before leaving.</p>
+            <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold mt-1">Export current workspace</button>
+          </div>
+        )}
         {/* Header */}
         <div className="flex items-start gap-3 px-6 py-4 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
           <button
@@ -317,7 +318,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
           <div className="flex-1 min-w-0">
             <input
               value={titleDraft}
-              onChange={e => setTitleDraft(e.target.value)}
+              onChange={e => { if (stageTaskDraft(taskId, 'title', e.target.value)) setTitleDraft(e.target.value); }}
               onBlur={commitDrafts}
               onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
               className={`w-full text-base font-semibold bg-transparent border-none outline-none text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : ''}`}
@@ -360,7 +361,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
               </div>
               <textarea
                 value={descDraft}
-                onChange={e => setDescDraft(e.target.value)}
+                onChange={e => { if (stageTaskDraft(taskId, 'description', e.target.value)) setDescDraft(e.target.value); }}
                 onBlur={commitDrafts}
                 rows={3} placeholder="Add a description…"
                 aria-label="Description"
