@@ -4,8 +4,8 @@ import process from 'node:process';
 test.use({ channel: process.env.BFCACHE_CHANNEL || 'chromium', launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] } });
 test.skip(({ browserName }) => browserName !== 'chromium', 'Real cached-document ownership handoff uses full Chromium; normal navigation is covered in both engines.');
 
-for (const failedSave of [false, true]) {
-  test(`dirty editor ${failedSave ? 'failed-save' : 'successful-save'} BFCache handoff preserves a separate conflicting draft`, async ({ page, context, expectedErrors }, testInfo) => {
+for (const [failedSave, readerUnavailable] of [[false, false], [true, false], [false, true]]) {
+  test(`dirty editor ${failedSave ? 'failed-save' : readerUnavailable ? 'failed-reader-reload' : 'successful-save'} BFCache handoff preserves a separate conflicting draft`, async ({ page, context, expectedErrors }, testInfo) => {
     if (failedSave) expectedErrors.push(/Planner: failed to save/);
     await page.addInitScript(() => {
       window.__draftDocumentId = crypto.randomUUID();
@@ -33,6 +33,14 @@ for (const failedSave of [false, true]) {
     const input = page.getByRole('textbox', { name: fieldName, exact: true });
     await input.fill(draft);
     await expect(input).toBeFocused();
+    if (readerUnavailable) await page.evaluate(() => {
+      const original = Storage.prototype.getItem;
+      window.__denyDraftReads = true;
+      Storage.prototype.getItem = function(key) {
+        if (key === 'planner_v1' && window.__draftRestored && window.__denyDraftReads) throw new DOMException('Deliberate reader storage denial', 'SecurityError');
+        return original.call(this, key);
+      };
+    });
     await page.goto('/draft-away.html');
     await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
 
@@ -46,7 +54,7 @@ for (const failedSave of [false, true]) {
     await page.goBack({ waitUntil: 'commit' });
     const restored = await page.evaluate(() => ({ identity: window.__draftDocumentId, persisted: window.__draftRestored }));
     expect(restored).toEqual({ identity, persisted: true });
-    await testInfo.attach('focused-draft-bfcache', { body: JSON.stringify({ failedSave, ...restored, browser: context.browser().version() }, null, 2), contentType: 'application/json' });
+    await testInfo.attach('focused-draft-bfcache', { body: JSON.stringify({ failedSave, readerUnavailable, ...restored, browser: context.browser().version() }, null, 2), contentType: 'application/json' });
     await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Another tab');
     // Recovery must be reachable while the other tab still owns editing. A
     // waiting reader might never acquire the lock during this session.
@@ -56,6 +64,7 @@ for (const failedSave of [false, true]) {
     expect(recovered.version).toBe(5);
     expect(recovered.state.tasks['task-1'][failedSave ? 'description' : 'title']).toBe(draft);
     await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Another tab');
+    if (readerUnavailable) await page.evaluate(() => { window.__denyDraftReads = false; });
     await waiting.close();
     await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
     const currentTitle = page.getByRole('textbox', { name: 'Task title', exact: true });
