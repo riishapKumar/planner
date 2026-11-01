@@ -42,6 +42,7 @@ test('computed contrast and Tab visibility across the accepted interaction surfa
   await passing(join, 4.5, results, 'conditional Join hover');
   await page.mouse.move(0, 0);
   await passing(task.getByRole('button', { name: 'Close task details', exact: true }).locator('svg'), 3, results, 'task close icon');
+  await passing(task.getByRole('button', { name: '+ Available label', exact: true }), 4.5, results, 'available-label control');
 
   const deleteCheck = task.getByRole('button', { name: 'Delete checklist item "Review acceptance criteria"', exact: true });
   await tabTo(page, deleteCheck);
@@ -74,7 +75,9 @@ test('computed contrast and Tab visibility across the accepted interaction surfa
   await panel.getByRole('button', { name: 'Delete Available label', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete label?', exact: true });
   await passing(confirm.getByRole('button', { name: 'Cancel', exact: true }), 4.5, results, 'confirm cancel');
-  await page.keyboard.press('Escape');
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await passing(page.getByText('Label deleted', { exact: true }), 4.5, results, 'toast text');
+  await passing(page.getByRole('button', { name: 'Dismiss notification', exact: true }).locator('svg'), 3, results, 'toast dismiss default');
   await expect(panel).toBeVisible();
   await panel.getByRole('button', { name: 'Close dialog', exact: true }).click();
 
@@ -96,5 +99,6 @@ test('malformed imported colours and extreme custom colours keep text readable',
   const results = [];
   await passing(card.getByText('Acceptance label', { exact: true }), 4.5, results, 'malformed label fallback');
   await passing(card.getByText('Urgent', { exact: true }), 4.5, results, 'white custom priority badge');
+  await passing(card.locator('[title="Alex Reviewer"]').last(), 4.5, results, 'black custom avatar');
   await testInfo.attach('computed-contrast-imports', { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
 });

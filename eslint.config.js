@@ -8,7 +8,7 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 // correctness rules: an external review found unnamed icon-only buttons and a
 // click-only <div> that a linter catches for free, so those rules are errors.
 export default [
-  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'public/sw.js'] },
+  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', '.vite/**', 'playwright-report/**', 'test-results/**', 'public/sw.js'] },
 
   js.configs.recommended,
 
