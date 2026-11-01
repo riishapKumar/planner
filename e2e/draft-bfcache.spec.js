@@ -48,6 +48,14 @@ for (const failedSave of [false, true]) {
     expect(restored).toEqual({ identity, persisted: true });
     await testInfo.attach('focused-draft-bfcache', { body: JSON.stringify({ failedSave, ...restored, browser: context.browser().version() }, null, 2), contentType: 'application/json' });
     await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Another tab');
+    // Recovery must be reachable while the other tab still owns editing. A
+    // waiting reader might never acquire the lock during this session.
+    const exporting = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export unsaved workspace 1', exact: true }).click();
+    const recovered = JSON.parse(await readDownload(await exporting));
+    expect(recovered.version).toBe(5);
+    expect(recovered.state.tasks['task-1'][failedSave ? 'description' : 'title']).toBe(draft);
+    await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Another tab');
     await waiting.close();
     await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
     const currentTitle = page.getByRole('textbox', { name: 'Task title', exact: true });
@@ -55,11 +63,6 @@ for (const failedSave of [false, true]) {
     await expect(currentTitle).toHaveValue('Newer saved title from tab B');
     await expect(page.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Newer saved description from tab B');
     await page.keyboard.press('Escape');
-    const exporting = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export unsaved workspace 1', exact: true }).click();
-    const recovered = JSON.parse(await readDownload(await exporting));
-    expect(recovered.version).toBe(5);
-    expect(recovered.state.tasks['task-1'][failedSave ? 'description' : 'title']).toBe(draft);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title)).toBe('Newer saved title from tab B');
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].description)).toBe('Newer saved description from tab B');
   });
