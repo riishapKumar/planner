@@ -442,7 +442,9 @@ Releasing ownership retains a candidate for a still-dirty focused editor, even
 if its last save succeeded. Reacquisition loads the current workspace and compares
 the candidate's touched fields. Read-only storage refreshes and BFCache restoration
 also compare against the latest saved state, so a conflicting copy is exportable
-while another writer remains open. Different newer text wins; the previous draft
+while another writer remains open. If that reader load is denied or unreadable,
+the retained editor copy is exposed conservatively without replacing the visible
+canonical snapshot or writing anything. Different newer text wins; the previous draft
 remains available as a separate workspace export. Failed saves and same-tab
 conflicts also retain separate recoverable snapshots. No automatic merge occurs.
 An ownership/load epoch resets cached editor text; losing edit permission closes

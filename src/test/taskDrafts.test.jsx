@@ -38,6 +38,7 @@ function Probe({ taskId }) {
     <button onClick={() => { stageTaskDraft(taskId, 'title', 'Old conflicting draft'); dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, title: 'New canonical text' } }); }}>Conflict</button>
     <button onClick={() => { const incoming = { ...state, tasks: { ...state.tasks, [taskId]: { ...state.tasks[taskId], title: 'Imported title' } } }; dispatch({ type: 'IMPORT_STATE', payload: incoming }); }}>Import</button>
     <button onClick={() => backup.downloadBackup(getWorkspaceSnapshot(), 5)}>Export probe</button>
+    <button disabled={!unsavedWorkspaces.length} onClick={() => backup.downloadBackup(unsavedWorkspaces[0], 5)}>Export recovered draft</button>
   </>;
 }
 
@@ -173,6 +174,44 @@ describe('focused task text persistence', () => {
     await waitFor(() => expect(screen.getByTestId('permission')).toHaveTextContent('true'));
     expect(screen.getByTestId('canonical')).toHaveTextContent('Newer content while waiting');
     expect(screen.getByTestId('recovery')).toHaveTextContent('Focused title');
+  });
+
+  it.each(['unavailable', 'unreadable'])('keeps successful-release focused text exportable when reader restoration storage is %s', async failure => {
+    const user = userEvent.setup();
+    const { taskId } = seed();
+    render(<PlannerProvider><Probe taskId={taskId} /></PlannerProvider>);
+    await user.click(screen.getByRole('button', { name: 'Stage' }));
+    fireEvent(window, new Event('pagehide'));
+    const { WORKSPACE_LOCK } = await import('../utils/workspaceLease');
+    let releaseOther;
+    let granted;
+    const otherGranted = new Promise(resolve => { granted = resolve; });
+    const otherWriter = navigator.locks.request(WORKSPACE_LOCK, { mode: 'exclusive' }, () => {
+      granted();
+      return new Promise(resolve => { releaseOther = resolve; });
+    });
+    await otherGranted;
+    const latest = saved();
+    latest.tasks[taskId].title = 'Newer data that cannot currently be read';
+    localStorage.setItem('planner_v1', failure === 'unreadable' ? '{unreadable current data' : JSON.stringify({ version: 5, state: latest }));
+    const get = failure === 'unavailable' ? vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Storage access denied'); }) : null;
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    const download = vi.spyOn(backup, 'downloadBackup').mockImplementation(() => {});
+    try {
+      restore();
+      expect(screen.getByTestId('permission')).toHaveTextContent('false');
+      expect(screen.getByTestId('canonical')).toHaveTextContent('Draft acceptance task');
+      expect(screen.getByTestId('recovery')).toHaveTextContent('Focused title');
+      await user.click(screen.getByRole('button', { name: 'Export recovered draft' }));
+      expect(download).toHaveBeenCalledWith(expect.objectContaining({ tasks: expect.objectContaining({ [taskId]: expect.objectContaining({ title: 'Focused title' }) }) }), 5);
+      expect(writes).not.toHaveBeenCalled();
+    } finally {
+      get?.mockRestore();
+      writes.mockRestore();
+      download.mockRestore();
+      releaseOther();
+      await otherWriter;
+    }
   });
 
   it('rejects stale staging after release and does not produce a conflict copy when saved text still matches', async () => {

@@ -606,7 +606,9 @@ export function PlannerProvider({ children }) {
 
   const exposeReleasedConflicts = useCallback((latest, final = false) => {
     releasedDraftsRef.current = releasedDraftsRef.current.filter(candidate => {
-      if (releasedDraftConflicts(candidate, latest)) {
+      // If a reader cannot load/validate current storage, it cannot prove the
+      // old focused text is still present. Expose that copy conservatively.
+      if (latest === null || releasedDraftConflicts(candidate, latest)) {
         retainUnsaved(candidate.snapshot);
         return false;
       }
@@ -700,7 +702,7 @@ export function PlannerProvider({ children }) {
         onAcquire: () => {
           const loaded = load();
           const latest = loaded.state || seedState();
-          exposeReleasedConflicts(latest, true);
+          exposeReleasedConflicts(loaded.problem ? null : latest, true);
           // Never let a cached editor register or replay its old local text
           // against the freshly loaded owner's workspace.
           taskDraftsRef.current.clear();
@@ -739,6 +741,7 @@ export function PlannerProvider({ children }) {
       const loaded = load();
       storageReadableRef.current = loaded.problem !== 'unavailable';
       setSaveFailed(loaded.problem === 'unavailable');
+      if (loaded.problem) exposeReleasedConflicts(null);
       if (loaded.problem === 'unavailable') return; // retain the last recoverable bytes and visible snapshot
       recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
       setRecoveryRaw(recoveryRef.current);

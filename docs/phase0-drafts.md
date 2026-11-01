@@ -31,6 +31,12 @@ still open. A matching candidate stays pending for later writes; final ownership
 loads settle it. Provider regressions cover both refresh paths and verify no
 reader write or stale replay.
 
+Reader restoration also exposes retained copies if storage access is denied or
+the current bytes cannot be read/validated. It does not need to establish a
+conflict first: the previous focused text stays exportable while the other owner
+is active, with no canonical replacement, write, or stale replay. Dedicated
+regressions verify both failure modes and the recovered export's actual text.
+
 The current-workspace export uses the draft-aware snapshot in the toolbar,
 failure banners and editor. The editor has its own persistent save-failure
 warning/export so phone users can reach it. ErrorBoundary's existing emergency
