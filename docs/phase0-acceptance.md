@@ -1,8 +1,18 @@
-# Phase 0 acceptance record
+# Phase 0 acceptance record — superseded history
 
-Status: implementation and local acceptance complete; exact-head CI/review status
-is linked in the PRs below. All changes remain unmerged. This document records evidence;
-it does not assert general accessibility compliance or physical-device testing.
+**SUPERSEDED by the [final integration record](phase0-final-integration.md).**
+This document preserves evidence from the earlier stack through `0a2e24e`; it is
+not the current release gate or a Phase 0 completion claim. Focused title and
+description draft loss was subsequently confirmed at that head in Chromium and
+WebKit, invalidating the earlier no-known-data-loss conclusion. Historical local
+passes also must not be confused with that head's CI, which contained a zoom
+failure followed by a retry pass.
+
+Current corrections, final counts, actual pushed-head CI, and the readiness
+decision belong to the final integration record. Review, explicit merge
+approval, the integration merge, and verification of the resulting main baseline
+are still required. No general accessibility compliance or physical-device
+testing is asserted here.
 
 ## Scope and estimate
 
@@ -35,9 +45,10 @@ each subsequent behavior increment has browser coverage rather than waiting for 
   left intact. Combined base `fe8e241557a10f9a502e15d44d0437bdcd741216` merges
   the documentation branch into the contrast branch, preserving both histories.
 
-## Branch and review dependencies
+## Historical branch and review dependencies
 
-No PR will be merged automatically. Stack changes in this order:
+No PR will be merged automatically. The earlier review stack used this order;
+these PRs remain review records for the final integration PR into main:
 
 1. A: contrast acceptance and any reproduced corrections, based on PR #8 and
    including the documentation refresh. Browser test harness begins here so
@@ -69,7 +80,7 @@ and CI status for the actual pushed SHA.
 | Browser regression suite | No Playwright dependency/configuration at baseline | Chromium/WebKit deterministic production-preview journeys; real Tab, controlled LA clock, isolated/shared-context tests, screenshots/traces and JSON report |
 | 320px header | Search minimum pushed More options right edge to 344px | Search can shrink below sm; all actions remain inside 320px; desktop minimum unchanged |
 
-## Dependency audit
+## Historical dependency audit
 
 Fresh isolated `npm ci` succeeded before starting a development server. Initial
 full audit reports 21 affected package entries (12 moderate, 9 high), production
@@ -81,7 +92,7 @@ tracks the remaining minimatch applicability/range investigation; see
 [dependency review](phase0-dependencies.md). Final production audit is zero; full
 audit is seven moderate entries from that one advisory, zero high/critical.
 
-## Final acceptance
+## Historical local acceptance
 
 The full integrated Chromium run before final dependency changes passed **82
 checks with six explicit input-mode skips**. The final added cross-view-filter
@@ -128,7 +139,7 @@ ordinary tests but cannot prove BFCache). Unsupported Web Locks are read-only.
 Older pre-protocol tabs must be closed/reloaded. Unsaved memory still needs
 export before browser/process termination; there is no collaborative merge.
 
-## Release verification and handoff
+## Historical release verification and handoff
 
 All development/preview servers were stopped before the final Windows `npm ci`.
 Vite 6.4.5 is deduplicated across React plugin 4.7.0 and Vitest 4.1.12; PostCSS
@@ -136,16 +147,28 @@ Vite 6.4.5 is deduplicated across React plugin 4.7.0 and Vitest 4.1.12; PostCSS
 their major lines. A copied-source dev smoke verified React Fast Refresh and
 CSS HMR with zero document reloads and preserved drafts/committed edits.
 
-| Gate | Result |
+The table below records earlier local checks, not final-integration verification
+or a clean CI result for `0a2e24e`.
+
+| Historical gate | Recorded result before final integration |
 | --- | --- |
 | `npm ci` | Passed, with servers stopped |
 | `npm run lint` | Passed, zero warnings |
 | `npm run build` | Passed |
 | `npm run test:run` | 843 passed / 39 files |
-| `npm run test:e2e` | Final A2: 108 passed / 8 justified skips; zero unexpected/flaky |
-| `npm run test:e2e:webkit` | Final A2: 96 passed / 20 justified skips; zero unexpected/flaky |
+| Local `npm run test:e2e` | A2 local run: 108 passed / 8 justified skips; no unexpected failures or retries reported in that local run |
+| Local `npm run test:e2e:webkit` | A2 local run: 96 passed / 20 justified skips; no unexpected failures or retries reported in that local run |
+| CI run `41273652870` at `0a2e24e` | 107 passed / 1 flaky / 8 skipped; light-desktop 200% zoom failed once and passed on retry |
 | `npm audit --omit=dev` | Zero findings |
 | Full `npm audit` | 7 moderate entries from one tracked minimatch advisory, no high/critical; nonzero exit reported honestly |
+
+The workflow already ran Chromium BFCache and true desktop browser-zoom tests;
+WebKit was run locally. [CI run 41273652870](https://github.com/riishapKumar/planner/actions/runs/41273652870)
+reported a task-drawer right edge of 1296 against the allowed maximum of 721 in
+the light-desktop 200% zoom case. Its eventual successful conclusion does not
+erase the failed attempt. Investigation, correction, repeat-test results, and
+replacement exact-head CI belong to the final integration record; the prior
+108-case local pass did not explain this CI failure.
 
 Review stack: [A #10](https://github.com/riishapKumar/planner/pull/10) →
 [B #11](https://github.com/riishapKumar/planner/pull/11) →
@@ -158,14 +181,24 @@ SHA and CI check URL. A–E have verified green exact-head checks; later checks 
 reported at their actual head in the final PR bodies rather than inferred from
 an earlier green commit. Existing #8 and the documentation #9 remain unmerged.
 
-The final implementation is in the isolated `../planner-phase0` worktree, on
-`phase-0/swatch-boundaries`. The original `planner` checkout remains clean at its
-original contrast SHA. Schema remains **5**, and no canonical-format migration
-was needed. No known data-loss or critical-workflow blocker remains in the tested
-baseline; retain the explicit browser/storage limits and DEP-02 above.
+The earlier combined implementation remains in `../planner-phase0` on
+`phase-0/swatch-boundaries`; the final corrections use the isolated
+`../planner-final-integration` worktree. Existing branches/worktrees and review
+records are preserved. Schema remained **5** throughout the earlier stack.
 
-Recommendation: begin **Phase 1 architecture planning** once this stack's final
-exact-head checks are green and the PRs have been reviewed/merged. The tested
-frontend is a suitable baseline; this is not SaaS production-readiness approval.
-Recheck DEP-02 before Phase 1 implementation. No authentication, backend, billing,
-tenancy or shared cloud editing has been implemented or started here.
+The former conclusion that no known data-loss blocker remained is withdrawn.
+At `0a2e24e`, changing title or Description while keeping focus in the editor,
+waiting beyond the save debounce, then reloading restored the previous text in
+both Chromium and WebKit. The lifecycle flush only included reducer-committed
+state, not those local drafts. This reproduction established a blocker requiring
+correction and new browser regressions, even though the earlier suite passed. The
+[final integration record](phase0-final-integration.md) owns its correction and
+acceptance evidence; this historical document supplies no fabricated final
+counts or early approval.
+
+Recommendation: begin Phase 1 only from the verified main baseline after the
+final integration PR has been reviewed, explicitly approved for merge, merged,
+and checked on main. Phase 0 is not yet declared complete here. Retain the
+browser/storage limits, [tracked follow-ups](phase0-followups.md), and open
+DEP-02. No authentication, backend, billing, tenancy, or shared cloud editing
+has been implemented or started by this work.
