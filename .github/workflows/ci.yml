@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'phase-0/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'phase-0/**']
 
 jobs:
   build-and-test:
@@ -20,3 +20,13 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm run test:run
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-failure-evidence
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
