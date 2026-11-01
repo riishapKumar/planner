@@ -26,7 +26,15 @@ preview servers before `npm ci` on Windows to avoid locked dependency files.
 One tab owns editing for the workspace on this origin through an exclusive Web
 Lock. Additional tabs show an explicit read-only notice and can export a backup;
 they refresh from saved data and automatically load the latest workspace before
-editing becomes available. Editing requires Web Locks on localhost or HTTPS.
+editing becomes available. Their workspace navigation and preferences remain
+frozen too: this is an accepted Phase 0 trade-off. Separating personal UI state
+from shared content belongs to the later SaaS architecture.
+
+Deploy over trusted HTTPS; localhost remains suitable for development. A phone
+opening a computer's plain-HTTP LAN address does not receive the localhost
+exception and stays read-only when Web Locks are unavailable. The
+[secure-context guide](docs/secure-context.md) explains trusted-HTTPS phone
+testing and device-side API checks. Editing requires working Web Locks.
 Unsupported or denied coordination stays safely read-only. Close/reload every
 pre-upgrade tab once when adopting this version: old code cannot participate in
 the new ownership protocol.
@@ -101,10 +109,22 @@ the reports.
 `.github/workflows/ci.yml` runs on pushes and pull requests for `main` and
 `phase-0/**`, so stacked PR heads are checked too. It installs dependencies,
 runs lint with zero warnings, builds, runs Vitest and the focused Chromium
-browser suite, and uploads browser failure evidence. Each PR must be checked at
-its actual pushed SHA; none are merged automatically.
+browser suite, **including real BFCache and desktop browser-zoom tests**, and
+uploads browser failure evidence. WebKit is currently run locally rather than
+by this workflow. Each PR must be checked at its actual pushed SHA; none are
+merged automatically.
+
+The earlier exact-head [CI run 41273652870](https://github.com/riishapKumar/planner/actions/runs/41273652870)
+finished successfully with **107 passed, one flaky, and eight skipped**: the
+light-desktop 200% zoom case failed once before passing on retry. That is not a
+clean first-attempt result. The final integration acceptance record tracks the
+investigation and the replacement exact-head verification.
 
 The [Phase 0 acceptance record](docs/phase0-acceptance.md) records starting
 branches, reproduced defects, measurements, verification results and known
 limits. The [dependency review](docs/phase0-dependencies.md) classifies audit
-findings and keeps major toolchain changes separately reviewable.
+findings and retains the open development-dependency finding DEP-02. The
+[follow-up ledger](docs/phase0-followups.md) separates accepted product decisions
+from unconfirmed UX concerns. Phase 0 is complete only after the final
+integration PR receives explicit merge approval, is merged, and the resulting
+main baseline passes its required checks.
