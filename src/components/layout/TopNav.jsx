@@ -139,7 +139,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
       )}
 
       {/* Search */}
-      <div className="flex-1 min-w-[8rem] max-w-md mx-auto relative">
+      <div className="flex-1 min-w-0 sm:min-w-[8rem] max-w-md mx-auto relative">
         <div className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all ${searchFocused ? 'border-blue-400 bg-white dark:bg-gray-800 shadow-sm' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50'}`}>
           <Search size={14} className="text-gray-400 flex-shrink-0" />
           <input

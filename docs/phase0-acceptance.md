@@ -1,6 +1,6 @@
 # Phase 0 acceptance record
 
-Status: implementation and acceptance in progress. This document records evidence;
+Status: frontend implementation accepted locally; final dependency/CI gates in progress. This document records evidence;
 it does not assert general accessibility compliance or physical-device testing.
 
 ## Scope and estimate
@@ -11,7 +11,10 @@ deterministic browser regression coverage. Authentication, backend, billing,
 tenancy and shared editing are excluded. Preserve the architecture and desktop
 appearance except for documented defects. Planning estimate: approximately ten
 working days including browser acceptance, review and corrections. No scope
-increase identified at baseline; report changes here as they arise.
+increase identified at baseline. Audit remediation adds one separately reviewable
+dependency PR, F (Vite 5 to supported security-backport Vite 6); product scope and
+the planning estimate remain unchanged. Tests and CI were introduced with A so
+each subsequent behavior increment has browser coverage rather than waiting for E.
 
 ## Verified starting point (2026-10-31, America/Los_Angeles)
 
@@ -41,6 +44,8 @@ No PR will be merged automatically. Stack changes in this order:
 3. C: responsive Gantt, based on B.
 4. D: storage ownership and recovery, based on C.
 5. E: browser CI integration, final acceptance and handoff, based on D.
+6. F: the isolated Vite security-backport migration, based on E. No Vite 8,
+   React, Tailwind or ESLint major migration is included.
 
 Implementation agents use separate worktrees/temporary branches. Their reviewed
 commits are applied to this stack; temporary branches are not PR dependencies.
@@ -52,22 +57,66 @@ and CI status for the actual pushed SHA.
 
 | Area | Initial evidence | Result |
 | --- | --- | --- |
-| Existing 0C.1 contrast | Corrections present at original SHA; browser sweep pending | Pending |
-| Schedule phone layout | Seven-column calendar at all widths; overflow is plain text | In progress |
-| Gantt phone/input behavior | Fixed 240px column, independent vertical scrollers; pointer-only bar activation | In progress |
-| Stale-tab persistence | Reproduced in Chromium 156.0.8078.4, same context: A saved a new title; B theme change and B navigation each restored the old title | In progress |
-| Storage failure recovery | Reminder startup reads storage without a guard; error reset removes data without backup/confirmation | In progress |
-| Browser regression suite | No Playwright dependency/configuration at baseline | In progress |
+| Existing 0C.1 contrast | Corrections present at original SHA; no duplicate implementation | Tested rendered foreground/background/ancestor opacity and actual Tab; extra Gantt progress defect fixed in C |
+| Schedule phone layout | Seven narrow calendar columns; overflow was plain text | Agenda below 768px, complete date list, local month/leap boundaries, full titles, priority/completion, nested Escape and focus return pass |
+| Gantt phone/input behavior | Fixed 240px column, independent vertical scrollers; pointer-only bars | Compact/collapsible column, structurally aligned scrolling, native keyboard activation, mouse drag/cancel and editor date changes pass; real Chromium touch pan does not reschedule |
+| Stale-tab persistence | Reproduced in Chromium 156.0.8078.4, same context: A saved a new title; B theme change and B navigation each restored the old title | Exclusive Web Lock; waiting tab cannot edit/flush; takeover reloads newest saved content; actual BFCache restoration and failed-release export pass |
+| Storage failure recovery | Unguarded reminder startup; reset discarded data without confirmation | Denied startup does not crash; persistent save alert/current-memory export, raw export/confirmed reset, fail-closed API fallback and guarded recovery pass |
+| Browser regression suite | No Playwright dependency/configuration at baseline | Chromium/WebKit deterministic production-preview journeys; real Tab, controlled LA clock, isolated/shared-context tests, screenshots/traces and JSON report |
+| 320px header | Search minimum pushed More options right edge to 344px | Search can shrink below sm; all actions remain inside 320px; desktop minimum unchanged |
 
 ## Dependency audit
 
 Fresh isolated `npm ci` succeeded before starting a development server. Initial
-full audit reports 21 findings (12 moderate, 9 high). Classification, targeted
-fixes and final production/full audits are pending. Major toolchain migrations
-must remain separately reviewable; do not apply `audit fix --force`.
+full audit reports 21 affected package entries (12 moderate, 9 high), production
+audit zero. Compatible targeted updates (Vitest 4.1.12, PostCSS 8.5.32 and the
+listed transitive patches) reduce the full audit to 9 entries: Vite/esbuild plus
+seven inherited moderate minimatch entries. No force fix or incompatible
+transitive override was applied. F addresses Vite/esbuild separately. DEP-02
+tracks the remaining minimatch applicability/range investigation; see
+[dependency review](phase0-dependencies.md). Final audit results follow in F.
 
 ## Final acceptance
 
-Pending. Record Chromium and WebKit versions, emulated viewports/themes,
-keyboard/contrast measurements, Windows install checks, full command results,
-remaining limitations and evidence-backed Phase 1 recommendation here.
+The full integrated Chromium run before final dependency changes passed **82
+checks with six explicit input-mode skips**. The final added cross-view-filter
+and viewport/zoom cases are included in the release gate. WebKit's initial run
+found harness readiness races: inert does not set a button's disabled property;
+the fixture now waits for actual ownership and the initialized plan input before
+typing. The targeted 32-case WebKit rerun passed 30, with two deliberate phone
+overflow skips. Unexpected browser errors remain failures, never blanket-ignored.
+
+Both themes are checked at desktop 1440px and emulated phone 390px. An additional
+32-case matrix covers 320/390/768/1440px in Chromium/WebKit and both pointer
+contexts/themes, exercising Board, Schedule and Gantt. Actual desktop Chrome
+200% zoom passes in both themes: native Settings selects 200%, API reads factor
+2, innerWidth changes 1440 to 720 and DPR 1 to 2, while visualViewport.scale and
+CSS zoom remain 1. A disposable persistent profile is restored/closed afterward.
+See [viewport evidence](phase0-viewports.md) and [real BFCache evidence](phase0-bfcache.md).
+
+The contrast sweep covers completed Board titles/labels, task actions and
+available-label controls, checklist/note actions revealed by Tab, label/member/
+priority panels, DatePicker, confirmation modal, toast text/dismissal,
+search-clear controls, custom/malformed colours and the real conditional meeting
+Join default/hover. Text must reach 4.5:1, functional icon controls 3:1; computed
+colours and alpha/ancestor opacity are measured. Gantt also measures its sibling
+progress layer: former light/dark extremes were 3.872/3.222:1, corrected default
+6.616/5.650 and hover 5.332/5.137. Calendar/agenda completed states and Gantt
+activation are checked in their browser journeys. Report attachments retain
+measured numbers. Swatch colour fills, priority dots and progress accents are
+redundant to text/status; their colour alone is not the functional indicator.
+Decorative icons paired with a text label and disabled controls are exempt by
+function; enabled icon-only actions and swatch selection/focus indicators are
+not exempt. This is a bounded sweep, not general accessibility certification.
+
+Known limits: no physical-phone testing; WebKit phone touch panning is not
+represented by Chromium CDP input; BFCache/Chrome Settings probes are Chromium
+specific. On this Windows host use installed Chrome for those full-browser
+probes because bundled full Chromium failed to spawn (headless-shell works for
+ordinary tests but cannot prove BFCache). Unsupported Web Locks are read-only.
+Older pre-protocol tabs must be closed/reloaded. Unsaved memory still needs
+export before browser/process termination; there is no collaborative merge.
+
+Final post-install command results, exact pushed SHAs and CI status are recorded
+in the PR bodies and the concluding F verification below. Phase 1 recommendation
+remains pending those gates; no authentication/backend implementation has begun.

@@ -30,6 +30,7 @@ test('create and edit a plan, bucket and task, then reload the saved workspace',
   await page.getByRole('button', { name: 'Browser journey plan', exact: true }).hover();
   await page.getByRole('button', { name: 'Edit Browser journey plan', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Edit Plan', exact: true });
+  await expect(edit.getByRole('textbox', { name: 'Plan name', exact: true })).toHaveValue('Browser journey plan');
   await edit.getByRole('textbox', { name: 'Plan name', exact: true }).fill('Edited journey plan');
   await edit.getByRole('button', { name: 'Save', exact: true }).click();
   await closeSidebar(page);
@@ -111,4 +112,21 @@ test('workspace export and replace import retain canonical entities', async ({ p
   await page.reload();
   const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')));
   for (const key of ['plans', 'buckets', 'tasks', 'members', 'labels', 'priorities']) expect(restored.state[key], key).toEqual(exported.state[key]);
+});
+
+test('Board priority filters remain consistent in Schedule and Gantt', async ({ page }, testInfo) => {
+  await boot(page, { theme: testInfo.project.metadata.theme });
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('button', { name: 'Urgent', exact: true }).click();
+  await page.getByRole('button', { name: 'Close filters', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Open task:/ })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Open task:/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Open task: Acceptance task 1, Urgent priority', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Gantt', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Open task:/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Open timeline task: Acceptance task 1', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear all', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Open task:/ })).toHaveCount(5);
 });

@@ -54,6 +54,10 @@ export async function boot(page, { theme = 'light', view = 'board', data = works
     if (!localStorage.getItem('planner_v1')) localStorage.setItem('planner_v1', JSON.stringify(payload));
   }, data);
   await page.goto(`/#/plan/plan-1/${view}`);
+  // `inert` does not set HTMLButtonElement.disabled. Wait for actual ownership
+  // readiness before driving inputs; a bare toBeEnabled can pass while pending.
+  await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeEnabled();
 }
 
