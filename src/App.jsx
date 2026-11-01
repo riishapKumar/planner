@@ -269,7 +269,7 @@ function AppInner() {
           ) : currentView === 'gantt' && currentPlanId ? (
             <GanttView onTaskClick={handleTaskClick} />
           ) : currentView === 'schedule' && currentPlanId ? (
-            <ScheduleView onTaskClick={handleTaskClick} />
+            <ScheduleView onTaskClick={handleTaskClick} taskDetailOpen={!!selectedTaskId} />
           ) : (
             <BoardView onTaskClick={handleTaskClick} toast={toast} />
           )}
