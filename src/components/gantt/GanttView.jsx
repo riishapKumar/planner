@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { ChevronDown, ChevronRight, Calendar } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { parseISO, format, differenceInDays, addDays, eachDayOfInterval, startOfDay, isSameDay } from 'date-fns';
 import { AvatarStack } from '../ui/AvatarStack';
@@ -24,8 +24,10 @@ function getTimelineRange(tasks, zoom) {
   tasks.forEach(t => {
     const s = t.startDate ? parseISO(t.startDate) : null;
     const e = t.dueDate ? parseISO(t.dueDate) : null;
-    if (s && s < minDate) minDate = s;
-    if (e && e > maxDate) maxDate = e;
+    for (const day of [s, e]) {
+      if (day && day < minDate) minDate = day;
+      if (day && day > maxDate) maxDate = day;
+    }
   });
 
   // Pad
@@ -50,9 +52,9 @@ function TimelineHeader({ days, pxPerDay }) {
   if (cur) months.push({ label: cur, start: curStart, end: days.length - 1 });
 
   return (
-    <div className="relative flex-shrink-0" style={{ width: days.length * pxPerDay }}>
+    <div className="relative flex-shrink-0" style={{ width: days.length * pxPerDay, height: 56 }}>
       {/* Month row */}
-      <div className="flex border-b border-gray-200 dark:border-gray-700">
+      <div className="flex border-b border-gray-200 dark:border-gray-700 h-[30px]">
         {months.map((m, i) => (
           <div key={i} className="border-r border-gray-200 dark:border-gray-700 text-xs font-semibold text-gray-600 dark:text-gray-400 px-2 py-1.5 bg-gray-50 dark:bg-gray-800/50 overflow-hidden whitespace-nowrap"
             style={{ width: (m.end - m.start + 1) * pxPerDay, minWidth: 0 }}>
@@ -61,7 +63,7 @@ function TimelineHeader({ days, pxPerDay }) {
         ))}
       </div>
       {/* Day row */}
-      <div className="flex border-b border-gray-200 dark:border-gray-700">
+      <div className="flex border-b border-gray-200 dark:border-gray-700 h-[26px]">
         {days.map((d, i) => (
           <div key={i} style={{ width: pxPerDay, minWidth: pxPerDay }}
             className={`border-r border-gray-100 dark:border-gray-700/50 text-center text-[10px] py-1 flex-shrink-0 ${isSameDay(d, new Date()) ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 font-bold' : 'text-gray-500 dark:text-gray-400'}`}>
@@ -76,11 +78,12 @@ function TimelineHeader({ days, pxPerDay }) {
 function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
   const { state, dispatch } = usePlanner();
   const priority = state.priorities[task.priority];
-  const pColor = priority?.color || '#9ca3af';
+  const pColor = safeColor(priority?.color);
   const today = new Date();
   const [tooltip, setTooltip] = useState(false);
   const [dragDx, setDragDx] = useState(0);          // visual offset only
-  const dragRef = useRef({ active: false, startX: 0, moved: false, dx: 0 });
+  const dragRef = useRef({ active: false, pointerId: null, startX: 0, moved: false, dx: 0 });
+  const suppressClickRef = useRef(false);
 
   const shiftDates = (deltaDays) => {
     if (!deltaDays) return;
@@ -90,39 +93,62 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
     dispatch({ type: 'UPDATE_TASK', payload });
   };
 
-  // Drag the bar horizontally to reschedule. A non-moving press is treated as a
-  // click (opens the task); a drag snaps to whole days on release. Gating lives
-  // on the ref so it's synchronous (no stale-state between pointer events).
+  const cancelDrag = () => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    suppressClickRef.current = true;
+    setDragDx(0);
+  };
+
+  // Only a primary mouse press reschedules. Touch/pen retain browser scrolling
+  // and open the existing editor on tap. Native click activation handles mouse,
+  // Enter and Space once; pointerup never opens a second copy of the editor.
   const dragHandlers = {
     onPointerDown: (e) => {
+      suppressClickRef.current = false;
+      if (e.pointerType !== 'mouse' || e.button !== 0 || e.isPrimary === false) return;
       e.stopPropagation();
-      dragRef.current = { active: true, startX: e.clientX, moved: false, dx: 0 };
+      dragRef.current = { active: true, pointerId: e.pointerId, startX: e.clientX, moved: false, dx: 0 };
       setDragDx(0);
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     },
     onPointerMove: (e) => {
-      if (!dragRef.current.active) return;
+      if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
       const dx = e.clientX - dragRef.current.startX;
       dragRef.current.dx = dx;
       if (Math.abs(dx) > 3) dragRef.current.moved = true;
       setDragDx(dx);
     },
-    onPointerUp: () => {
-      if (!dragRef.current.active) return;
+    onPointerUp: (e) => {
+      if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
       const { dx, moved } = dragRef.current;
       dragRef.current.active = false;
       setDragDx(0);
-      if (!moved) { onTaskClick(task); return; }
-      shiftDates(Math.round(dx / pxPerDay));
+      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
+      if (moved) {
+        suppressClickRef.current = true;
+        shiftDates(Math.round(dx / pxPerDay));
+      }
     },
     // Abort cleanly if the browser cancels the pointer (touch gesture, focus
     // loss) — otherwise the bar keeps following the cursor button-free and the
     // next click commits an unintended reschedule.
-    onPointerCancel: () => {
-      dragRef.current.active = false;
-      setDragDx(0);
+    onPointerCancel: cancelDrag,
+    onLostPointerCapture: cancelDrag,
+    onClick: (e) => {
+      // A released drag can synthesize click. Keyboard clicks have detail=0
+      // and must keep working even after a cancelled pointer gesture.
+      if (suppressClickRef.current && e.detail !== 0) {
+        suppressClickRef.current = false;
+        e.preventDefault();
+        return;
+      }
+      suppressClickRef.current = false;
+      onTaskClick(task);
     },
   };
+
+  const taskName = `Open timeline task: ${task.title}${task.completed ? ', completed' : ''}`;
 
   if (!task.startDate && !task.dueDate) return null;
 
@@ -131,11 +157,14 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
     const dueD = parseISO(task.dueDate);
     const left = differenceInDays(dueD, minDate) * pxPerDay;
     return (
-      <div className="relative h-8 flex items-center" style={{ paddingLeft: left }}>
+      <div className="relative h-8 w-full flex items-center">
         <button {...dragHandlers}
-          className="w-4 h-4 border-2 border-current hover:scale-110 cursor-grab active:cursor-grabbing touch-none"
-          style={{ color: pColor, backgroundColor: pColor + '40', transform: `translateX(${dragDx ?? 0}px) rotate(45deg)` }}
-          title={task.title} />
+          aria-label={`${taskName}, due ${task.dueDate}`}
+          className="absolute w-8 h-8 flex items-center justify-center hover:scale-110 cursor-pointer md:cursor-grab md:active:cursor-grabbing touch-auto select-none"
+          style={{ left: left + (pxPerDay - 32) / 2, transform: `translateX(${dragDx}px)` }}
+          title={task.title}>
+          <span aria-hidden="true" className="w-4 h-4 border-2 border-gray-600 dark:border-gray-300 rotate-45" style={{ backgroundColor: pColor + '40' }} />
+        </button>
       </div>
     );
   }
@@ -151,16 +180,21 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
   const pct = checkTotal ? Math.round((checkDone / checkTotal) * 100) : (task.completed ? 100 : 0);
 
   return (
-    <div className="relative h-8 flex items-center">
+    <div className="relative h-8 w-full flex items-center">
       <button
         {...dragHandlers}
         onMouseEnter={() => setTooltip(true)}
         onMouseLeave={() => setTooltip(false)}
-        className={`absolute h-6 rounded-full flex items-center px-2 gap-1.5 hover:opacity-90 overflow-hidden cursor-grab active:cursor-grabbing touch-none`}
+        onFocus={() => setTooltip(true)}
+        onBlur={() => setTooltip(false)}
+        aria-label={taskName}
+        className="absolute h-6 rounded-full flex items-center px-2 gap-1.5 hover:opacity-90 overflow-hidden cursor-pointer md:cursor-grab md:active:cursor-grabbing touch-auto select-none"
         style={{ left, width, backgroundColor: barColor + '25', border: `1.5px solid ${barColor}`, transform: `translateX(${dragDx ?? 0}px)` }}
         title="Drag to reschedule"
       >
-        <div className="h-full absolute left-0 top-0 rounded-full opacity-40" style={{ width: `${pct}%`, backgroundColor: barColor }} />
+        {/* Bound the progress tint: 40% made arbitrary black/white priorities
+            lower title contrast below AA even with a neutral foreground. */}
+        <div data-gantt-progress className="h-full absolute left-0 top-0 rounded-full opacity-20" style={{ width: `${pct}%`, backgroundColor: barColor }} />
         {/* Neutral text: the bar's own accent over its 25% tint fails AA. */}
         <span className={`relative z-10 text-[10px] font-semibold truncate text-gray-800 dark:text-gray-100 ${task.completed ? 'line-through' : ''}`}>{task.title}</span>
       </button>
@@ -189,6 +223,7 @@ export function GanttView({ onTaskClick }) {
   const { currentPlanId } = state;
   const [zoom, setZoom] = useState('month');
   const [collapsed, setCollapsed] = useState({});
+  const [taskColumnCollapsed, setTaskColumnCollapsed] = useState(false);
   const scrollRef = useRef(null);
 
   const zoomConfig = ZOOM_LEVELS.find(z => z.key === zoom);
@@ -225,24 +260,32 @@ export function GanttView({ onTaskClick }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom]);
 
-  const LEFT_COL = 240;
   const ROW_H = 44;
 
   if (!currentPlanId) return null;
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-w-0">
       {/* Toolbar */}
-      <div className="flex items-center flex-wrap gap-x-3 gap-y-2 px-6 py-3 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
+      <div className="flex items-center flex-wrap gap-x-3 gap-y-2 px-3 md:px-6 py-3 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
         <ViewSwitcher />
         <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5">
           {ZOOM_LEVELS.map(z => (
-            <button key={z.key} onClick={() => setZoom(z.key)}
+            <button key={z.key} onClick={() => setZoom(z.key)} aria-pressed={zoom === z.key}
               className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${zoom === z.key ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-600 dark:text-gray-300'}`}>
               {z.label}
             </button>
           ))}
         </div>
+        <button
+          onClick={() => setTaskColumnCollapsed(c => !c)}
+          aria-label={taskColumnCollapsed ? 'Expand task column' : 'Collapse task column'}
+          aria-pressed={taskColumnCollapsed}
+          className="md:hidden flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700"
+        >
+          {taskColumnCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+          Task names
+        </button>
         <span className="hidden md:inline text-xs text-gray-500 dark:text-gray-400">Today: <span className="font-medium text-gray-600 dark:text-gray-300">{format(new Date(), 'MMM d, yyyy')}</span></span>
       </div>
 
@@ -255,88 +298,67 @@ export function GanttView({ onTaskClick }) {
           />
         </div>
       ) : (
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left panel - task list */}
-        <div className="flex-shrink-0 overflow-y-auto scrollbar-thin bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700" style={{ width: LEFT_COL }}>
-          {/* Header placeholder */}
-          <div style={{ height: 56 }} className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 flex items-end px-3 pb-1">
-            <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Task</span>
+      // One scroll viewport and one DOM row per task keep the name and bar
+      // aligned for wheel, touch and keyboard scrolling.
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The scroll viewport needs a tab stop for native keyboard scrolling.
+      <div ref={scrollRef} role="region" aria-label="Gantt timeline" tabIndex={0}
+        className={`flex-1 min-h-0 min-w-0 overflow-auto scrollbar-thin ${taskColumnCollapsed ? '[--task-column-width:44px]' : '[--task-column-width:128px]'} md:[--task-column-width:240px]`}>
+        <div style={{ width: `calc(var(--task-column-width) + ${totalWidth}px)` }}>
+          <div className="sticky top-0 z-30 grid bg-white dark:bg-gray-900" style={{ gridTemplateColumns: `var(--task-column-width) ${totalWidth}px` }}>
+            <div style={{ height: 56 }} className="sticky left-0 z-40 border-b border-r border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 flex items-end px-3 pb-1">
+              <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Task</span>
+            </div>
+            <TimelineHeader days={days} pxPerDay={pxPerDay} />
           </div>
 
           {buckets.map(bucket => {
             const tasks = tasksFor(bucket.id);
-            const isCollapsed = collapsed[bucket.id];
+            const isCollapsed = !!collapsed[bucket.id];
+            const gridStyle = { gridTemplateColumns: `var(--task-column-width) ${totalWidth}px` };
+            const compactText = taskColumnCollapsed ? 'sr-only md:not-sr-only' : '';
             return (
               <div key={bucket.id}>
-                <button onClick={() => toggleCollapse(bucket.id)}
-                  className="w-full flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 border-b border-gray-100 dark:border-gray-700/50 transition-colors"
-                  style={{ height: ROW_H }}>
-                  {isCollapsed ? <ChevronRight size={13} className="text-gray-400" /> : <ChevronDown size={13} className="text-gray-400" />}
-                  <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: bucket.color }} />
-                  <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 truncate">{bucket.name}</span>
-                  <span className="ml-auto text-[10px] text-gray-500 dark:text-gray-400">{tasks.length}</span>
-                </button>
+                <div className="grid" style={gridStyle}>
+                  <button onClick={() => toggleCollapse(bucket.id)}
+                    aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} bucket: ${bucket.name}`}
+                    aria-expanded={!isCollapsed} title={bucket.name}
+                    className="sticky left-0 z-20 w-full min-w-0 flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 border-b border-r border-gray-200 dark:border-gray-700 transition-colors text-left"
+                    style={{ height: ROW_H }}>
+                    {isCollapsed ? <ChevronRight size={13} className="flex-shrink-0 text-gray-500 dark:text-gray-400" /> : <ChevronDown size={13} className="flex-shrink-0 text-gray-500 dark:text-gray-400" />}
+                    <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${taskColumnCollapsed ? 'hidden md:block' : ''}`} style={{ backgroundColor: safeColor(bucket.color) }} />
+                    <span className={`text-xs font-semibold text-gray-700 dark:text-gray-300 truncate ${compactText}`}>{bucket.name}</span>
+                    <span className={`ml-auto text-[10px] text-gray-500 dark:text-gray-400 ${compactText}`}>{tasks.length}</span>
+                  </button>
+                  <div style={{ height: ROW_H }} className="relative border-b border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/20">
+                    <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-blue-500 opacity-60 pointer-events-none" style={{ left: todayLeft }} />
+                  </div>
+                </div>
                 {!isCollapsed && tasks.map(task => {
                   const assignees = (task.assigneeIds || []).map(id => state.members[id]).filter(Boolean);
                   const priority = state.priorities[task.priority];
                   return (
-                    <button key={task.id} onClick={() => onTaskClick(task)}
-                      className="w-full flex items-center gap-2 px-3 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-50 dark:border-gray-800 transition-colors text-left"
-                      style={{ height: ROW_H }}>
-                      <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: priority?.color || '#9ca3af' }} />
-                      <span className={`text-xs truncate flex-1 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}>{task.title}</span>
-                      <AvatarStack members={assignees} size="xs" max={2} />
-                    </button>
+                    <div key={task.id} className="grid" style={gridStyle} data-gantt-task={task.id}>
+                      <button onClick={() => onTaskClick(task)}
+                        aria-label={`Open task: ${task.title}${task.completed ? ', completed' : ''}`} title={task.title}
+                        className="sticky left-0 z-20 min-w-0 w-full flex items-center gap-2 px-3 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-r border-gray-100 dark:border-gray-800 transition-colors text-left"
+                        style={{ height: ROW_H }}>
+                        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: safeColor(priority?.color) }} />
+                        <span className={`text-xs truncate flex-1 ${task.completed ? 'line-through text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'} ${compactText}`}>{task.title}</span>
+                        <span className={`hidden ${taskColumnCollapsed ? 'md:block' : 'sm:block'}`}><AvatarStack members={assignees} size="xs" max={2} /></span>
+                      </button>
+                      <div style={{ height: ROW_H }} className="relative min-w-0 flex items-center border-b border-gray-50 dark:border-gray-800 hover:bg-blue-50/20 dark:hover:bg-blue-900/5 transition-colors">
+                        {/* One gradient per row avoids rows × days DOM nodes. */}
+                        <div aria-hidden="true" className="absolute inset-0 pointer-events-none"
+                          style={{ backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${pxPerDay - 1}px, rgba(128,128,128,0.12) ${pxPerDay - 1}px, rgba(128,128,128,0.12) ${pxPerDay}px)` }} />
+                        <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-blue-500 opacity-60 pointer-events-none" style={{ left: todayLeft }} />
+                        <GanttBar task={task} minDate={minDate} pxPerDay={pxPerDay} onTaskClick={onTaskClick} />
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             );
           })}
-        </div>
-
-        {/* Right panel - timeline */}
-        <div ref={scrollRef} className="flex-1 overflow-x-auto overflow-y-auto scrollbar-thin">
-          <div style={{ width: totalWidth, minWidth: totalWidth }} className="relative">
-            {/* Header */}
-            <div className="sticky top-0 z-20 bg-white dark:bg-gray-900">
-              <TimelineHeader days={days} pxPerDay={pxPerDay} />
-            </div>
-
-            {/* Today line */}
-            <div className="absolute top-0 bottom-0 z-10 pointer-events-none" style={{ left: todayLeft }}>
-              <div className="w-0.5 h-full bg-blue-500 opacity-60" />
-              <div className="absolute top-14 -translate-x-1/2 w-2 h-2 rounded-full bg-blue-500" />
-            </div>
-
-            {/* Rows */}
-            {buckets.map(bucket => {
-              const tasks = tasksFor(bucket.id);
-              const isCollapsed = collapsed[bucket.id];
-              return (
-                <div key={bucket.id}>
-                  <div style={{ height: ROW_H }} className="border-b border-gray-100 dark:border-gray-700/50 bg-gray-50/50 dark:bg-gray-800/20" />
-                  {!isCollapsed && tasks.map(task => (
-                    <div key={task.id} style={{ height: ROW_H }}
-                      className="relative border-b border-gray-50 dark:border-gray-800 hover:bg-blue-50/20 dark:hover:bg-blue-900/5 transition-colors">
-                      {/* Grid lines as a repeating CSS gradient — one div per
-                          day per row was rows × days DOM nodes (thousands at
-                          quarter zoom). The today column is marked by the
-                          shared today-line overlay. */}
-                      <div
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${pxPerDay - 1}px, rgba(128,128,128,0.12) ${pxPerDay - 1}px, rgba(128,128,128,0.12) ${pxPerDay}px)`,
-                        }}
-                      />
-                      <div className="absolute inset-0 flex items-center">
-                        <GanttBar task={task} minDate={minDate} pxPerDay={pxPerDay} onTaskClick={onTaskClick} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
         </div>
       </div>
       )}
