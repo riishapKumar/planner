@@ -15,11 +15,50 @@ async function assertContained(page) {
   await expect(options).toHaveAttribute('aria-expanded', 'false');
 }
 
-async function openAndCloseTask(page, control) {
+async function waitForSettledDrawer(drawer) {
+  let last;
+  try {
+    await expect.poll(async () => {
+      last = await drawer.evaluate(async element => {
+        const snapshot = () => {
+          const bounds = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return {
+            x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+            right: bounds.right, viewportWidth: innerWidth, transform: style.transform,
+            animations: element.getAnimations().map(animation => ({
+              pending: animation.pending, playState: animation.playState,
+              currentTime: animation.currentTime,
+            })),
+          };
+        };
+        const before = snapshot();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const after = snapshot();
+        const stable = ['x', 'y', 'width', 'height'].every(key => Math.abs(before[key] - after[key]) < 0.01);
+        const animationFinished = after.animations.every(animation => !animation.pending && animation.playState !== 'running');
+        const transformSettled = after.transform === 'none' || new DOMMatrixReadOnly(after.transform).isIdentity;
+        const contained = after.x >= -1 && after.right <= after.viewportWidth + 1;
+        return { ...after, stable, animationFinished, transformSettled, contained };
+      });
+      return last.stable && last.animationFinished && last.transformSettled && last.contained;
+    }, { message: 'The task drawer must finish opening and reach stable, contained geometry' }).toBe(true);
+  } catch (error) {
+    throw new Error(`Task drawer did not settle: ${JSON.stringify(last)}`, { cause: error });
+  }
+  return last;
+}
+
+async function openAndCloseTask(page, control, testInfo = null, surface = 'task') {
   await control.click();
   const drawer = page.getByRole('dialog', { name: 'Task: Acceptance task 1', exact: true });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByLabel('Task title', { exact: true })).toHaveValue('Acceptance task 1');
+  // visibility and field values can be true while slideIn is still pending at
+  // translateX(100%), even with a 0.01ms reduced-motion duration. Wait for the
+  // actual animation/layout state, keeping the original containment assertions.
+  const settled = await waitForSettledDrawer(drawer);
+  if (testInfo) await testInfo.attach(`${surface}-settled-drawer`, { body: JSON.stringify(settled, null, 2), contentType: 'application/json' });
   const bounds = await drawer.boundingBox();
   const width = await page.evaluate(() => innerWidth);
   expect(bounds.x).toBeGreaterThanOrEqual(-1);
@@ -28,11 +67,11 @@ async function openAndCloseTask(page, control) {
   await expect(drawer).toHaveCount(0);
 }
 
-async function exerciseViews(page, testInfo = null) {
+async function exerciseViews(page, testInfo = null, motion = 'reduce') {
   await page.getByRole('button', { name: 'Board', exact: true }).click();
   await assertContained(page);
-  await openAndCloseTask(page, page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }));
-  if (testInfo) await testInfo.attach('board-at-browser-200-percent', { body: await page.screenshot(), contentType: 'image/png' });
+  await openAndCloseTask(page, page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }), testInfo, `board-${motion}`);
+  if (testInfo) await testInfo.attach(`board-${motion}-at-browser-200-percent`, { body: await page.screenshot(), contentType: 'image/png' });
 
   await page.getByRole('button', { name: 'Schedule', exact: true }).click();
   await assertContained(page);
@@ -40,8 +79,8 @@ async function exerciseViews(page, testInfo = null) {
   await expect(page.getByRole('region', { name: width < 768 ? 'Schedule agenda' : 'Month calendar', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Previous month', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next month', exact: true })).toBeVisible();
-  await openAndCloseTask(page, page.getByRole('button', { name: 'Open task: Acceptance task 1, Urgent priority', exact: true }));
-  if (testInfo) await testInfo.attach('schedule-at-browser-200-percent', { body: await page.screenshot(), contentType: 'image/png' });
+  await openAndCloseTask(page, page.getByRole('button', { name: 'Open task: Acceptance task 1, Urgent priority', exact: true }), testInfo, `schedule-${motion}`);
+  if (testInfo) await testInfo.attach(`schedule-${motion}-at-browser-200-percent`, { body: await page.screenshot(), contentType: 'image/png' });
 
   await page.getByRole('button', { name: 'Gantt', exact: true }).click();
   await assertContained(page);
@@ -59,8 +98,8 @@ async function exerciseViews(page, testInfo = null) {
   await page.getByRole('button', { name: 'Collapse bucket: Acceptance bucket', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand bucket: Acceptance bucket', exact: true }).click();
-  await openAndCloseTask(page, page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }));
-  if (testInfo) await testInfo.attach('gantt-at-browser-200-percent', { body: await page.screenshot(), contentType: 'image/png' });
+  await openAndCloseTask(page, page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }), testInfo, `gantt-${motion}`);
+  if (testInfo) await testInfo.attach(`gantt-${motion}-at-browser-200-percent`, { body: await page.screenshot(), contentType: 'image/png' });
 }
 
 for (const width of [320, 390, 768, 1440]) {
@@ -104,7 +143,13 @@ test.describe('actual desktop browser zoom', () => {
       expect(zoomed.dpr).toBeCloseTo(baseline.dpr * 2, 5);
       expect(zoomed.scale).toBe(1);
       expect(zoomed.cssZoom).toBe('1');
-      await exerciseViews(page, testInfo);
+      // The same native browser zoom must work with normal and reduced motion.
+      // Do not disable animation to hide the pending first-frame regression.
+      for (const motion of ['no-preference', 'reduce']) {
+        await page.emulateMedia({ reducedMotion: motion });
+        expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(motion === 'reduce');
+        await exerciseViews(page, testInfo, motion);
+      }
       expect(errors, 'Unexpected errors in the isolated browser zoom acceptance').toEqual([]);
     } catch (error) {
       if (page && !page.isClosed()) await testInfo.attach('browser-zoom-failure', { body: await page.screenshot(), contentType: 'image/png' });
