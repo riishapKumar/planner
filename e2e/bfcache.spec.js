@@ -1,6 +1,5 @@
-import { test, expect, boot, FIXED_NOW } from './fixtures.js';
+import { test, expect, boot, FIXED_NOW, readDownload } from './fixtures.js';
 import process from 'node:process';
-import { readFile } from 'node:fs/promises';
 
 // Playwright normally disables Chromium's back/forward cache. Remove only that
 // default so this suite exercises an actual cached document, not a synthetic
@@ -96,7 +95,7 @@ test('real BFCache restoration keeps failed-release edits exportable while loadi
   const downloading = page.waitForEvent('download');
   await exportCopy.click();
   const download = await downloading;
-  const payload = JSON.parse(await readFile(await download.path(), 'utf8'));
+  const payload = JSON.parse(await readDownload(download));
   expect(payload.version).toBe(5);
   expect(payload.state.tasks['task-1'].title).toBe('Unsaved task retained through BFCache');
   await waiting.close();

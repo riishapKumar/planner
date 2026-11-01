@@ -168,7 +168,7 @@ test('actual progress layers retain AA for extreme custom colors in default and 
   data.state.tasks['task-1'].checklist[0].completed = true;
   await boot(page, { view: 'gantt', data });
   const bar = page.getByRole('button', { name: barName(1) });
-  const measure = () => bar.evaluate(element => {
+  const measure = (target = bar) => target.evaluate(element => {
     const rgba = value => {
       const values = value.match(/[\d.]+/g)?.map(Number) || [0, 0, 0, 0];
       return { r: values[0], g: values[1], b: values[2], a: values[3] ?? 1 };
@@ -211,5 +211,7 @@ test('actual progress layers retain AA for extreme custom colors in default and 
   await bar.hover();
   const hover = await measure();
   expect(hover.ratio).toBeGreaterThanOrEqual(4.5);
-  await testInfo.attach('gantt-progress-contrast', { body: JSON.stringify({ normal, hover }, null, 2), contentType: 'application/json' });
+  const completed = await measure(page.getByRole('button', { name: 'Open timeline task: Acceptance task 3, completed', exact: true }));
+  expect(completed.ratio).toBeGreaterThanOrEqual(4.5);
+  await testInfo.attach('gantt-progress-contrast', { body: JSON.stringify({ normal, hover, completed }, null, 2), contentType: 'application/json' });
 });

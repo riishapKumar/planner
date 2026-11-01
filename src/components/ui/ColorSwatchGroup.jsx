@@ -38,7 +38,7 @@ export function ColorSwatchGroup({ colors, value, onChange, label = 'Colour', si
             aria-label={name}
             aria-pressed={selected}
             className={`${box} rounded-full border-2 flex items-center justify-center transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-gray-800 ${
-              selected ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'
+              selected ? 'border-gray-800 dark:border-white scale-110' : 'border-gray-500 dark:border-gray-400'
             }`}
             style={{ backgroundColor: safeColor(hex) }}
           >

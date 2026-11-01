@@ -1,4 +1,5 @@
 import { test, expect, boot, workspace, LONG_TITLE, tabTo } from './fixtures.js';
+import { measureContrast } from './contrast.js';
 
 const labelFor = (task, priorities) =>
   `Open task: ${task.title}${task.completed ? ', completed' : ''}, ${priorities[task.priority].name} priority`;
@@ -36,6 +37,11 @@ test('Schedule presents the selected month with accessible task controls', async
     await expect(calendar.getByRole('button', { name: /^Open task:/ })).toHaveCount(3);
     await expect(page.getByRole('button', { name: '2 more tasks for February 29, 2028', exact: true })).toBeVisible();
   }
+  const completed = page.getByRole('button', { name: 'Open task: Acceptance task 3, completed, Medium priority', exact: true });
+  const completedTitle = page.viewportSize().width < 768 ? completed.locator('span').first() : completed;
+  const contrast = await measureContrast(completedTitle);
+  expect(contrast.ratio).toBeGreaterThanOrEqual(4.5);
+  await testInfo.attach('schedule-completed-contrast', { body: JSON.stringify(contrast, null, 2), contentType: 'application/json' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

@@ -1,4 +1,6 @@
 import { test as base, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const FIXED_NOW = '2028-02-15T20:00:00.000Z';
 export const LONG_TITLE = 'A long scheduled task title that remains understandable on a narrow phone and opens the existing task detail editor';
@@ -72,6 +74,22 @@ export async function tabTo(page, target, limit = 100) {
     if (await target.evaluate(el => el === document.activeElement)) return;
   }
   throw new Error(`Tab did not reach ${await target.getAttribute('aria-label') || await target.textContent()}`);
+}
+
+export async function readDownload(download) {
+  const failure = await download.failure();
+  if (failure) throw new Error(`Browser download failed: ${failure}`);
+  const path = await download.path();
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    try { return await readFile(path, 'utf8'); }
+    catch (error) {
+      // Windows can briefly lock a completed artifact during security scanning.
+      // Retry only these filesystem locks, never a failed download or bad data.
+      if (!['EPERM', 'EBUSY'].includes(error.code) || Date.now() >= deadline) throw error;
+      await delay(100);
+    }
+  }
 }
 
 export const test = base.extend({

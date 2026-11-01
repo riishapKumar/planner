@@ -1,6 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
-import { test, expect, boot, openOptions } from './fixtures.js';
+import { test, expect, boot, openOptions, readDownload } from './fixtures.js';
 
 async function openSidebar(page) {
   const menu = page.getByRole('button', { name: 'Open menu', exact: true });
@@ -98,7 +97,7 @@ test('workspace export and replace import retain canonical entities', async ({ p
   const pending = page.waitForEvent('download');
   await openOptions(page, 'Export workspace');
   const download = await pending;
-  const raw = await readFile(await download.path(), 'utf8');
+  const raw = await readDownload(download);
   const exported = JSON.parse(raw);
   expect(exported.version).toBe(5);
   expect(Object.keys(exported.state.tasks)).toHaveLength(5);

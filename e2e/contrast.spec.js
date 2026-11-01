@@ -102,3 +102,42 @@ test('malformed imported colours and extreme custom colours keep text readable',
   await passing(card.locator('[title="Alex Reviewer"]').last(), 4.5, results, 'black custom avatar');
   await testInfo.attach('computed-contrast-imports', { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
 });
+
+test('colour-choice boundaries and selected markers retain computed non-text contrast', async ({ page }, testInfo) => {
+  await boot(page, { theme: testInfo.project.metadata.theme });
+  await page.getByRole('button', { name: 'Team members', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Team Members', exact: true });
+  const swatches = panel.locator('button[aria-pressed]');
+  await expect(swatches).toHaveCount(12);
+  const results = [];
+  for (const swatch of await swatches.all()) {
+    await expect.poll(async () => (await measureContrast(swatch)).opacity).toBe(1);
+    // A transparent border paints the swatch fill at its outer edge. Compare
+    // that actual edge with the painted surrounding panel, not with the fill
+    // inside the button. The yellow fill alone used to measure only 1.84:1.
+    const surrounding = (await measureContrast(swatch.locator('..'))).background;
+    const result = await swatch.evaluate((element, surrounding) => {
+      const numbers = value => value.match(/[\d.]+/g).map(Number);
+      const style = getComputedStyle(element);
+      const fill = numbers(style.backgroundColor), border = numbers(style.borderTopColor);
+      const alpha = border[3] ?? 1;
+      const edge = border.slice(0, 3).map((value, i) => value * alpha + fill[i] * (1 - alpha));
+      const luminance = rgb => rgb.map(value => value / 255)
+        .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+        .reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
+      const a = luminance(edge), b = luminance([surrounding.r, surrounding.g, surrounding.b]);
+      return { name: element.getAttribute('aria-label'), border: style.borderTopColor, fill: style.backgroundColor, surrounding, width: parseFloat(style.borderTopWidth), ratio: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) };
+    }, surrounding);
+    results.push(result);
+    expect(result.width).toBeGreaterThanOrEqual(2);
+    expect(result.ratio, `${result.name}: ${JSON.stringify(result)}`).toBeGreaterThanOrEqual(3);
+  }
+  const yellow = panel.getByRole('button', { name: 'Yellow', exact: true });
+  await yellow.click();
+  await expect(yellow).toHaveAttribute('aria-pressed', 'true');
+  await passing(yellow.locator('svg'), 3, results, 'selected yellow checkmark');
+  await tabTo(page, yellow);
+  await expect(yellow).toBeFocused();
+  expect(await yellow.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).boxShadow !== 'none')).toBe(true);
+  await testInfo.attach('swatch-boundaries', { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
+});

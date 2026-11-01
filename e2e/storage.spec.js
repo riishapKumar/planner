@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { test, expect, boot, workspace, FIXED_NOW, tabTo } from './fixtures.js';
+import { test, expect, boot, workspace, FIXED_NOW, tabTo, readDownload } from './fixtures.js';
 
 async function storedTitle(page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title);
@@ -63,7 +62,7 @@ test('a failed save keeps a persistent warning and exports current in-memory edi
   const pending = page.waitForEvent('download');
   await warning.getByRole('button', { name: 'Export current workspace', exact: true }).click();
   const download = await pending;
-  const backup = JSON.parse(await readFile(await download.path(), 'utf8'));
+  const backup = JSON.parse(await readDownload(download));
   expect(backup.version).toBe(5);
   expect(backup.state.tasks['task-1'].title).toBe('Newest in-memory title');
   expect(await storedTitle(page)).toBe('Acceptance task 1');
@@ -83,7 +82,7 @@ test('denied startup storage and reminder settings stay usable in memory', async
   await expect(warning).toBeVisible();
   const pending = page.waitForEvent('download');
   await warning.getByRole('button', { name: 'Export current workspace', exact: true }).click();
-  expect(JSON.parse(await readFile(await (await pending).path(), 'utf8')).version).toBe(5);
+  expect(JSON.parse(await readDownload(await pending)).version).toBe(5);
 });
 
 test('unavailable coordination is safely read-only, with export still reachable', async ({ page }) => {
@@ -106,7 +105,7 @@ test('unreadable stored bytes remain intact until raw export and explicit reset 
   expect(await page.evaluate(() => localStorage.getItem('planner_v1'))).toBe(raw);
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export raw stored data', exact: true }).click();
-  expect(await readFile(await (await pending).path(), 'utf8')).toBe(raw);
+  expect(await readDownload(await pending)).toBe(raw);
   await page.getByRole('button', { name: 'Reset unreadable workspace', exact: true }).click();
   let confirm = page.getByRole('dialog', { name: 'Reset unreadable workspace?', exact: true });
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
