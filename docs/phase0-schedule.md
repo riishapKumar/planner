@@ -50,8 +50,31 @@ npm run test:run -- src/components/schedule/ScheduleView.test.jsx src/test/opaci
 ```
 
 Result: 4 files, 77 tests passed. `npm run lint` passed with zero warnings.
-`npm run build` passed.
+`npm run build` passed. The complete Vitest suite at this increment passed:
+36 files, 811 tests.
 
-Real browser layout, pointer and Tab navigation, painted contrast, nested overlay
-visibility, both themes, and viewport coverage are recorded in the final Phase 0
-acceptance record. jsdom results alone do not establish those properties.
+`e2e/schedule.spec.js` adds real-browser checks using the shared deterministic
+fixture (February 15, 2028, America/Los_Angeles; clean isolated storage). The
+focused Chromium run passed 14 cases, with two desktop-overflow cases explicitly
+skipped on phones because the agenda already exposes every task. It ran at
+1440 × 1000 and 390 × 844 CSS pixels in both light and dark themes. Phone results
+are browser device emulation, not physical-device testing.
+
+The browser cases cover the complete phone agenda and long-title opening,
+completion and priority text, named month controls, empty-vs-filtered states,
+clearing global search, leap-day and year navigation, real Tab arrival at the
+desktop overflow trigger with a visible computed outline, Enter/Space/pointer
+activation, opening all five tasks, nested Escape, and focus returning through
+both overlay layers. They also check that Schedule does not cause page-level
+horizontal overflow. The browser console/page-error guard reported no unexpected
+application errors. The new browser test file passes ESLint with zero warnings.
+
+Focused browser command (using the shared Playwright configuration):
+
+```text
+node node_modules/@playwright/test/cli.js test e2e/schedule.spec.js --project=chromium-*
+```
+
+Painted contrast measurements, other viewport widths, WebKit, and the integrated
+underlay-inert behavior are recorded in the final Phase 0 acceptance record.
+This focused run does not establish universal accessibility compliance.
