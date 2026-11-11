@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { renderReady } from './renderReady';
 
 const taskName = 'Refactor authentication module';
 const taskCount = () => screen.queryAllByRole('button', { name: /^Open task:/ }).length;
@@ -9,7 +10,7 @@ const taskCount = () => screen.queryAllByRole('button', { name: /^Open task:/ })
 describe('workspace shortcuts respect modal interaction', () => {
   it('does not create or switch tasks when n is pressed on an editor control', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     const before = taskCount();
     await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
     const close = screen.getByRole('button', { name: 'Close task details' });
@@ -22,7 +23,7 @@ describe('workspace shortcuts respect modal interaction', () => {
 
   it('does not mutate the board behind a deletion confirmation', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
     await user.click(screen.getByRole('button', { name: 'Delete task', exact: true }));
     const confirm = screen.getByRole('dialog', { name: 'Delete task?' });
@@ -34,7 +35,7 @@ describe('workspace shortcuts respect modal interaction', () => {
 
   it('keeps plain board creation shortcuts working outside overlays', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     const before = taskCount();
     screen.getByRole('button', { name: `Open task: ${taskName}` }).focus();
     await user.keyboard('n');
@@ -45,7 +46,7 @@ describe('workspace shortcuts respect modal interaction', () => {
 
   it('cannot open mutating palette commands over a pending deletion', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
     await user.click(screen.getByRole('button', { name: 'Delete task', exact: true }));
     await user.keyboard('{Control>}k{/Control}');
@@ -55,7 +56,7 @@ describe('workspace shortcuts respect modal interaction', () => {
 
   it('does not undo task edits while focus is in a property listbox', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
     const title = screen.getByRole('textbox', { name: 'Task title' });
     await user.clear(title);
@@ -68,7 +69,7 @@ describe('workspace shortcuts respect modal interaction', () => {
 
   it('keeps the palette shortcut usable for opening and closing on the board', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
     await user.keyboard('{Escape}');
     await user.keyboard('{Control>}k{/Control}');

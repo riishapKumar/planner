@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { IDBDatabase } from 'fake-indexeddb';
 import App from '../App';
+import { renderReady } from './renderReady';
+import { readStoredWorkspace } from './workspaceStorage';
 
 // Higher-level flows than integration.test.jsx — bulk actions, quick filters,
 // sorting, the command palette, Escape stacking, storage-failure paths, and
@@ -10,7 +13,7 @@ import App from '../App';
 describe('Bulk actions', () => {
   it('multi-select → bulk Complete marks tasks done; one Undo reverts', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Select Refactor authentication module' }));
     await user.click(screen.getByRole('button', { name: 'Select Mobile responsive layouts' }));
@@ -37,7 +40,7 @@ describe('Task meetings', () => {
 
   it('schedules a meeting and builds a correctly encoded Outlook compose link', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(await openTask(user));
 
@@ -59,7 +62,7 @@ describe('Task meetings', () => {
 
   it('offers an Add to calendar fallback that does not depend on any vendor route', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(await openTask(user));
 
     expect(await screen.findByRole('button', { name: /add to calendar/i })).toBeInTheDocument();
@@ -67,7 +70,7 @@ describe('Task meetings', () => {
 
   it('seeds attendees from the task assignees and keeps the rest behind a picker', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(await openTask(user));
     await screen.findByRole('link', { name: /open in outlook/i });
 
@@ -80,7 +83,7 @@ describe('Task meetings', () => {
 
   it('adds a non-assignee attendee through the picker', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(await openTask(user));
     await screen.findByRole('link', { name: /open in outlook/i });
 
@@ -96,7 +99,7 @@ describe('Task meetings', () => {
 
   it('a pasted join link becomes a Join button; junk does not', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(await openTask(user));
 
     const input = await screen.findByLabelText('Meeting join link');
@@ -113,7 +116,7 @@ describe('Task meetings', () => {
 
   it('removing the meeting returns the section to its empty state', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(await openTask(user));
 
     expect(await screen.findByLabelText('Meeting subject')).toBeInTheDocument();
@@ -130,7 +133,7 @@ describe('Task meetings', () => {
 describe('Destructive accuracy', () => {
   it('bucket delete counts ALL tasks, not just the ones a filter leaves visible', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     // Backlog holds 2 tasks, neither overdue, so the preset hides both.
     await user.click(screen.getByRole('button', { name: /^filter/i }));
@@ -147,7 +150,7 @@ describe('Destructive accuracy', () => {
 
   it('confirms before deleting a label globally from the task drawer', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
 
     // "Frontend" isn't on this task; its delete removes it from every task.
@@ -165,7 +168,7 @@ describe('Destructive accuracy', () => {
 
 describe('Label colour swatches', () => {
   const openNewLabelForm = async (user) => {
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
     await user.click(await screen.findByRole('button', { name: /new label/i }));
   };
@@ -216,8 +219,8 @@ describe('Label colour swatches', () => {
 });
 
 describe('Accessibility', () => {
-  it('names every icon-only control in the default board view', () => {
-    render(<App />);
+  it('names every icon-only control in the default board view', async () => {
+    await renderReady(<App />);
     for (const btn of screen.getAllByRole('button')) {
       const name = btn.getAttribute('aria-label') || btn.textContent.trim() || btn.getAttribute('title');
       expect(name, `unnamed button: ${btn.outerHTML.slice(0, 110)}`).toBeTruthy();
@@ -226,7 +229,7 @@ describe('Accessibility', () => {
 
   it('exposes calendar navigation by name', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /^schedule$/i }));
 
     expect(await screen.findByRole('button', { name: 'Previous month' })).toBeInTheDocument();
@@ -235,7 +238,7 @@ describe('Accessibility', () => {
 
   it('opens a My Tasks row from the keyboard', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /my tasks/i }));
 
     // The row was a bare <div onClick> — no role, unreachable by keyboard.
@@ -251,7 +254,7 @@ describe('Accessibility', () => {
   // inside it. Focusing the parent (as the earlier test did) can't catch this.
   it('Enter on the My Tasks complete button completes it and does not open the drawer', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /my tasks/i }));
 
     const toggle = (await screen.findAllByRole('button', { name: /^mark .* complete$/i }))[0];
@@ -266,7 +269,7 @@ describe('Accessibility', () => {
 
   it('Enter on a board card Select button selects it and does not open the drawer', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     screen.getByRole('button', { name: /^select refactor authentication module$/i }).focus();
     await user.keyboard('{Enter}');
@@ -277,7 +280,7 @@ describe('Accessibility', () => {
 
   it('names the checklist toggle and delete controls', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
 
     expect(await screen.findByRole('button', { name: /mark "audit current auth flow" complete/i })).toBeInTheDocument();
@@ -290,7 +293,7 @@ describe('Bulk selection vs filters', () => {
   // be disclosed — otherwise a bulk delete silently takes something invisible.
   it('discloses selected tasks the filter has hidden', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Select Refactor authentication module' }));
     expect(screen.getByText(/1 selected/)).toBeInTheDocument();
@@ -307,7 +310,7 @@ describe('Bulk selection vs filters', () => {
 
   it('names the hidden tasks in the bulk delete confirmation', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Select Refactor authentication module' }));
     await user.click(screen.getByRole('button', { name: /^filter/i }));
@@ -323,7 +326,7 @@ describe('Bulk selection vs filters', () => {
 describe('Quick filters', () => {
   it('Overdue preset shows only overdue incomplete tasks; clearing restores', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: /^filter/i }));
     await user.click(await screen.findByRole('button', { name: 'Overdue' }));
@@ -339,7 +342,7 @@ describe('Quick filters', () => {
 describe('Sorting', () => {
   it('sorting by title reorders cards within a bucket', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     const order = () => screen.getAllByRole('button', { name: /open task:/i }).map(el => el.getAttribute('aria-label'));
     const before = order();
@@ -357,7 +360,7 @@ describe('Sorting', () => {
 describe('Command palette', () => {
   it('Ctrl+K opens the palette and Enter jumps to the matched plan', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.keyboard('{Control>}k{/Control}');
     const input = await screen.findByLabelText('Command palette search');
@@ -372,7 +375,7 @@ describe('Command palette', () => {
 describe('Escape stacking', () => {
   it('Escape closes the confirm dialog first, then the task drawer', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
     await user.click(await screen.findByRole('button', { name: 'Delete task' }));
@@ -388,28 +391,36 @@ describe('Escape stacking', () => {
 });
 
 describe('Storage safety', () => {
-  it('corrupt localStorage falls back to seed AND preserves the unreadable blob', async () => {
-    localStorage.setItem('planner_v1', '{definitely-not-json');
+  it('unreadable legacy data stays untouched and blocks initialization with raw export available', async () => {
+    const raw = '{definitely-not-json';
+    localStorage.setItem('planner_v1', raw);
     render(<App />);
 
-    expect(await screen.findByText('Refactor authentication module')).toBeInTheDocument();
-    expect(localStorage.getItem('planner_v1_backup_unreadable')).toBe('{definitely-not-json');
+    expect(await screen.findByRole('button', { name: 'Export raw stored data', exact: true })).toBeEnabled();
+    expect(screen.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More options', exact: true }).closest('[inert]')).not.toBeNull();
+    expect(localStorage.getItem('planner_v1')).toBe(raw);
+    expect(await readStoredWorkspace()).toBeNull();
   });
 
-  it('shows a persistent warning banner when saving throws (quota)', async () => {
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('QuotaExceededError');
+  it('warns and preserves canonical content when an IndexedDB save fails', async () => {
+    const user = userEvent.setup();
+    await renderReady(<App />);
+    const before = await readStoredWorkspace();
+    const transact = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (...args) {
+      if (args[1] === 'readwrite') throw new DOMException('Induced canonical save failure', 'QuotaExceededError');
+      return transact.apply(this, args);
     });
     try {
-      const user = userEvent.setup();
-      render(<App />);
-
-      // Any edit schedules the debounced save, which fails and flips the flag.
       await user.click(screen.getAllByRole('button', { name: /add task/i })[0]);
       await user.type(screen.getByPlaceholderText(/task title/i), 'Doomed edit{Enter}');
 
       const alert = await screen.findByRole('alert', {}, { timeout: 2000 });
       expect(alert.textContent).toMatch(/aren't being saved/i);
+      expect(screen.getByRole('button', { name: 'Export current workspace', exact: true })).toBeEnabled();
+      expect(screen.getByText('Doomed edit')).toBeInTheDocument();
+      expect((await readStoredWorkspace()).state.tasks).toEqual(before.state.tasks);
     } finally {
       spy.mockRestore();
     }
@@ -419,7 +430,7 @@ describe('Storage safety', () => {
 describe('Plan archival', () => {
   it('archiving a plan removes it from the sidebar; restore brings it back', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Archive Product Roadmap Q1 2026' }));
     expect(screen.queryByRole('button', { name: /^product roadmap/i })).not.toBeInTheDocument();

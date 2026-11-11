@@ -1,8 +1,9 @@
 import { it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import App from '../App';
+import { renderReady } from './renderReady';
 
-it('renders and counts a recovered own __proto__ plan without inherited-object grouping', () => {
+it('renders and counts a recovered own __proto__ plan without inherited-object grouping', async () => {
   const state = {
     plans: Object.fromEntries([['__proto__', { id: '__proto__', name: 'Reserved identity plan' }]]),
     buckets: { b1: { id: 'b1', name: 'Tasks', planId: '__proto__' } },
@@ -12,7 +13,7 @@ it('renders and counts a recovered own __proto__ plan without inherited-object g
   localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state }));
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    render(<App />);
+    await renderReady(<App />);
     expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open task: Preserved reserved identity task' })).toBeInTheDocument();
     expect(errors).not.toHaveBeenCalled();

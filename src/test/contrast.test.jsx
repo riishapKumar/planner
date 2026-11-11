@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { renderReady } from './renderReady';
 import { Avatar } from '../components/ui/Avatar';
 import { PriorityBadge } from '../components/ui/PriorityBadge';
 import { contrastRatio, foregroundFor, colorName, LABEL_COLORS } from '../utils/colors';
@@ -97,9 +98,9 @@ describe('rendered app — configurable colours stay readable', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 5, state }));
   };
 
-  it('board renders bright colours without hardcoded white text', () => {
+  it('board renders bright colours without hardcoded white text', async () => {
     seedHostileColors();
-    render(<App />);
+    await renderReady(<App />);
 
     const chip = screen.getByText('Sunshine');
     expect(chip.className).not.toMatch(/\btext-white\b/);
@@ -109,9 +110,9 @@ describe('rendered app — configurable colours stay readable', () => {
     expect(contrastRatio(foregroundFor(HOSTILE.yellow), HOSTILE.yellow)).toBeGreaterThanOrEqual(AA);
   });
 
-  it('member initials on a bright colour use a derived foreground', () => {
+  it('member initials on a bright colour use a derived foreground', async () => {
     seedHostileColors();
-    render(<App />);
+    await renderReady(<App />);
     // AvatarStack's wrapper carries the same title, so narrow to the elements
     // that actually paint a background — the avatars themselves.
     const avatars = screen.getAllByTitle('Yara Bright').filter(el => el.style.backgroundColor);
@@ -122,7 +123,7 @@ describe('rendered app — configurable colours stay readable', () => {
     }
   });
 
-  it('survives a workspace whose colours are all malformed', () => {
+  it('survives a workspace whose colours are all malformed', async () => {
     const broken = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
     seedHostileColors();
     const s = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -132,7 +133,7 @@ describe('rendered app — configurable colours stay readable', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     void broken;
 
-    expect(() => render(<App />)).not.toThrow();
+    await renderReady(<App />);
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /open task: bright task/i })).toBeInTheDocument();
   });
@@ -140,7 +141,7 @@ describe('rendered app — configurable colours stay readable', () => {
   it('every colour picker names its swatches readably', async () => {
     const user = userEvent.setup();
     seedHostileColors();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: /open task: bright task/i }));
     await user.click(await screen.findByRole('button', { name: /new label/i }));

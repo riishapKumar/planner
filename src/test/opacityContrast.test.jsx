@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { renderReady } from './renderReady';
 import { contrastRatio } from '../utils/colors';
 
 // Phase 0C.1 correction.
@@ -138,32 +139,32 @@ describe('completed states do not fade their own text', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
 
-  it('a completed board card keeps its title out of a faded subtree', () => {
+  it('a completed board card keeps its title out of a faded subtree', async () => {
     seed({ tasks: { t1: task({ completed: true }) } });
-    render(<App />);
+    await renderReady(<App />);
     const title = screen.getByText('Ship the thing');
     expect(fadingAncestors(title), 'completed card fades its own text').toEqual([]);
   });
 
-  it('a completed board card still reads as completed', () => {
+  it('a completed board card still reads as completed', async () => {
     seed({ tasks: { t1: task({ completed: true }) } });
-    render(<App />);
+    await renderReady(<App />);
     // The distinction has to survive removing the opacity — by a non-colour
     // cue, not by making the text lighter.
     expect(screen.getByText('Ship the thing').className).toMatch(/line-through/);
   });
 
-  it('a completed Schedule entry keeps its title out of a faded subtree', () => {
+  it('a completed Schedule entry keeps its title out of a faded subtree', async () => {
     seed({ view: 'schedule', tasks: { t1: task({ completed: true }) } });
-    render(<App />);
+    await renderReady(<App />);
     const pill = screen.getByRole('button', { name: /Ship the thing/ });
     expect(fadingAncestors(pill), 'completed calendar pill is faded').toEqual([]);
     expect(pill.className).toMatch(/line-through/);
   });
 
-  it('a completed Gantt bar keeps its title out of a faded subtree', () => {
+  it('a completed Gantt bar keeps its title out of a faded subtree', async () => {
     seed({ view: 'gantt', tasks: { t1: task({ completed: true }) } });
-    render(<App />);
+    await renderReady(<App />);
     const bars = screen.getAllByRole('button', { name: /^Open timeline task:/ });
     expect(bars.length).toBeGreaterThan(0);
     for (const bar of bars) expect(fadingAncestors(bar), 'completed Gantt bar is faded').toEqual([]);
@@ -176,7 +177,7 @@ describe('the available-label control stays readable while interactive', () => {
 
   it('is not rendered inside a faded subtree', async () => {
     seed({ labels: { l1: { id: 'l1', name: 'Backend', color: '#0ea5e9' } } });
-    render(<App />);
+    await renderReady(<App />);
     screen.getByRole('button', { name: /Open task: Ship the thing/ }).click();
     const add = await screen.findByRole('button', { name: /\+ Backend/ });
     expect(fadingAncestors(add), 'available-label button is faded by default').toEqual([]);
@@ -197,7 +198,7 @@ describe('a joinable meeting renders a Join button that passes AA', () => {
 
   it('the conditional Join button exists and does not use emerald-600', async () => {
     seed({ tasks: { t1: joinable } });
-    render(<App />);
+    await renderReady(<App />);
     screen.getByRole('button', { name: /Open task: Ship the thing/ }).click();
     const join = await screen.findByRole('link', { name: /Join/ });
     expect(join.getAttribute('href')).toBe('https://teams.microsoft.com/l/meetup-join/abc');
@@ -215,7 +216,7 @@ describe('functional icon-only controls use a token that reaches 3:1', () => {
   const openDetail = async () => {
     seed({ labels: { l1: { id: 'l1', name: 'Backend', color: '#0ea5e9' } },
            tasks: { t1: task({ checklist: [{ id: 'c1', text: 'Step one', completed: false }] }) } });
-    render(<App />);
+    await renderReady(<App />);
     screen.getByRole('button', { name: /Open task: Ship the thing/ }).click();
     return screen.findByRole('dialog', { name: /Ship the thing|Task details/ }).catch(() => null);
   };
@@ -235,9 +236,9 @@ describe('functional icon-only controls use a token that reaches 3:1', () => {
     expect(tone, `${label} paints at gray-${tone}, below 3:1 on white`).toBeGreaterThanOrEqual(500);
   });
 
-  it('the bucket menu and drag handle are at least gray-500 by default', () => {
+  it('the bucket menu and drag handle are at least gray-500 by default', async () => {
     seed({});
-    render(<App />);
+    await renderReady(<App />);
     for (const re of [/^Bucket actions for/, /^Drag to reorder/]) {
       const btn = screen.getByRole('button', { name: re });
       const tone = defaultTone(btn);
@@ -268,7 +269,7 @@ describe('hover-revealed actions are reachable by keyboard', () => {
 
   it('Tab reaches every board control that hides itself, and each reveals on focus', { timeout: 30000 }, async () => {
     seed({});
-    render(<App />);
+    await renderReady(<App />);
     const user = userEvent.setup({ delay: null });
 
     // Real sequential focus navigation: userEvent.tab() walks the tabbable
@@ -301,7 +302,7 @@ describe('hover-revealed actions are reachable by keyboard', () => {
     seed({ labels: { l1: { id: 'l1', name: 'Backend', color: '#0ea5e9' } },
            tasks: { t1: task({ checklist: [{ id: 'c1', text: 'Step one', completed: false }],
                                notesList: [{ id: 'n1', text: 'A note', authorName: 'Ada', createdAt: iso, updatedAt: iso, edited: false }] }) } });
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     screen.getByRole('button', { name: /Open task: Ship the thing/ }).click();
     await screen.findByText('Step one');
 

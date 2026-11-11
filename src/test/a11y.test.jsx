@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import App from '../App';
+import { renderReady } from './renderReady';
 import { ToastContainer } from '../components/ui/Toast';
 
 // Automated accessibility checks over the real app. jsx-a11y catches static
@@ -27,13 +28,13 @@ const noViolations = (results) => {
 
 describe('accessibility (axe)', () => {
   it('board view has no violations', async () => {
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     noViolations(await axe(container, RULES));
   });
 
   it('task drawer has no violations', async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
     await screen.findByLabelText('Task title');
     noViolations(await axe(container, RULES));
@@ -41,7 +42,7 @@ describe('accessibility (axe)', () => {
 
   it('my tasks view has no violations', async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /my tasks/i }));
     await screen.findAllByRole('button', { name: /^open task:/i });
     noViolations(await axe(container, RULES));
@@ -49,7 +50,7 @@ describe('accessibility (axe)', () => {
 
   it('schedule view has no violations', async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /^schedule$/i }));
     await screen.findByRole('button', { name: 'Previous month' });
     noViolations(await axe(container, RULES));
@@ -57,7 +58,7 @@ describe('accessibility (axe)', () => {
 
   it('filter panel has no violations', async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /^filter/i }));
     await screen.findByRole('button', { name: 'Overdue' });
     noViolations(await axe(container, RULES));
@@ -65,7 +66,7 @@ describe('accessibility (axe)', () => {
 
   it('command palette has no violations', async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     await user.keyboard('{Control>}k{/Control}');
     await screen.findByLabelText('Command palette search');
     noViolations(await axe(container, RULES));
@@ -77,7 +78,7 @@ describe('accessibility (axe)', () => {
 // OPENS, which is exactly where the previous review found violations.
 describe('accessibility (axe) — open states', () => {
   const openDrawer = async (user) => {
-    const view = render(<App />);
+    const view = await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
     await screen.findByLabelText('Task title');
     return view;
@@ -160,7 +161,7 @@ describe('accessibility (axe) — open states', () => {
 
   it('toast success state', async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     // Creating a bucket raises a success toast into the polite region.
     await user.click(screen.getByRole('button', { name: /add bucket/i }));
     await screen.findByText(/bucket created/i);
@@ -198,7 +199,7 @@ describe('accessibility (axe) — open states', () => {
 
   it('bulk selection bar', async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: 'Select Refactor authentication module' }));
     await screen.findByText(/1 selected/);
     noViolations(await axe(container, RULES));
