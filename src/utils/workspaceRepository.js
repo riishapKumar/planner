@@ -1,18 +1,27 @@
 // IndexedDB is the canonical authority. Web Locks serialize UI ownership;
-// an OPEN durable session prevents a successor from treating a stale cache as
-// a clean handoff. The unique final journal is only a synchronous exit bridge.
+// durable checkpoints and the canonical head are read in the same transaction
+// that claims the next session. The unique journal is an optional exit bridge.
+import { createWorkspaceToken } from './workspaceToken';
 export const WORKSPACE_DATABASE = 'planner-workspaces';
 export const WORKSPACE_STORE_VERSION = 1;
 export const DEFAULT_WORKSPACE = 'local-default';
 export const LEGACY_WORKSPACE_KEY = 'planner_v1';
 export const JOURNAL_PREFIX = 'planner_final_v1:';
 export const WORKSPACE_NOTICE = 'planner_workspace_notice_v1';
-const id = () => globalThis.crypto.randomUUID();
+export const MAX_RECOVERIES = 10;
+export const MAX_ENDED_SESSIONS = 20;
+export const MAX_RECOVERY_TOMBSTONES = 100;
+const id = createWorkspaceToken;
 const storageDefault = () => { try { return globalThis.localStorage; } catch { return null; } };
 export const finalJournalKey = (workspaceId, token) => `${JOURNAL_PREFIX}${encodeURIComponent(workspaceId)}:${token}`;
 const failure = message => new Error(message);
 const validHead = (head, workspaceId) => head?.id === workspaceId && typeof head.revision === 'string' && head.revision.length > 0 && Number.isSafeInteger(head.generation) && head.generation >= 0 && head.generation <= Number.MAX_SAFE_INTEGER && (head.session === null || (typeof head.session === 'string' && head.session.length > 0));
 const validSession = (session, head, workspaceId) => session?.id === head.session && session.token === head.session && session.workspaceId === workspaceId && session.generation === head.generation && typeof session.baseRevision === 'string' && session.baseRevision.length > 0 && Number.isSafeInteger(session.savedSequence) && session.savedSequence >= 0 && session.status === 'open';
+const sameWrapper = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+const compactSession = session => {
+  const { checkpoint: _checkpoint, journalRaw: _journalRaw, ...metadata } = session;
+  return metadata;
+};
 
 export function createWorkspaceRepository({
   indexedDB = globalThis.indexedDB,
@@ -88,9 +97,8 @@ export function createWorkspaceRepository({
     return attempt;
   };
 
-  const transaction = async (mode, work) => {
-    const db = await open();
-    return new Promise((resolve, reject) => {
+  const transaction = (mode, work) => {
+    const run = db => new Promise((resolve, reject) => {
       let result;
       let reason;
       let tx;
@@ -112,19 +120,54 @@ export function createWorkspaceRepository({
       try { work(Object.fromEntries(['heads', 'sessions', 'recoveries'].map(name => [name, tx.objectStore(name)])), value => { result = value; }, guard, abort); }
       catch (error) { abort(error); }
     });
+    // Lifecycle capture must be able to CREATE its final transaction before
+    // returning to the browser, without awaiting even an already-open promise.
+    return connection ? run(connection) : open().then(run);
   };
 
   const archive = (store, values) => {
     const request = store.getAll();
     request.onsuccess = () => {
-      if (request.result.some(copy => copy.workspaceId === workspaceId && copy.kind === values.kind && copy.raw === values.raw && JSON.stringify(copy.wrapper) === JSON.stringify(values.wrapper) && JSON.stringify(copy.session) === JSON.stringify(values.session))) return;
-      store.add({ id: id(), workspaceId, createdAt: new Date().toISOString(), ...values });
+      const copies = request.result.filter(copy => copy.workspaceId === workspaceId);
+      if (values.sourceKey && copies.some(copy => copy.dismissed && copy.sourceKey === values.sourceKey)) return;
+      if (values.sourceKey && copies.some(copy => copy.sourceKey === values.sourceKey && copy.raw === values.raw && sameWrapper(copy.wrapper, values.wrapper))) return;
+      if (copies.some(copy => copy.kind === values.kind && copy.raw === values.raw && sameWrapper(copy.wrapper, values.wrapper) && JSON.stringify(copy.session) === JSON.stringify(values.session))) return;
+      store.add({ id: id(), workspaceId, createdAt: new Date().toISOString(), ordinal: Math.max(0, ...copies.map(copy => Number.isSafeInteger(copy.ordinal) ? copy.ordinal : 0)) + 1, ...values });
     };
   };
   const notices = revision => { try { storage?.setItem(WORKSPACE_NOTICE, JSON.stringify({ workspaceId, revision, nonce: id() })); } catch {} };
   const listRecoveries = () => transaction('readonly', (stores, done, guard) => {
-    const request = stores.recoveries.getAll();
-    request.onsuccess = guard(() => done(request.result.filter(value => value.workspaceId === workspaceId)));
+    const headRequest = stores.heads.get(workspaceId);
+    headRequest.onsuccess = guard(() => {
+      const current = validHead(headRequest.result, workspaceId) ? decode(headRequest.result.wrapper) : null;
+      const request = stores.recoveries.getAll();
+      request.onsuccess = guard(() => done(request.result.filter(value => {
+        if (value.workspaceId !== workspaceId || value.dismissed) return false;
+        let candidate = decode(value.wrapper);
+        if (!candidate && value.raw) { try { const parsed = JSON.parse(value.raw); candidate = decode(parsed.wrapper || parsed); } catch {} }
+        return !current || !candidate || !sameWrapper(current, candidate);
+      })));
+    });
+  });
+  const removeCapturedJournal = copy => {
+    try { if (storage?.getItem(copy.key) === copy.raw) storage.removeItem(copy.key); } catch {}
+  };
+  const pruneHistory = () => transaction('readwrite', (stores, done, guard) => {
+    const sessions = stores.sessions.getAll();
+    sessions.onsuccess = guard(() => {
+      const ended = sessions.result.filter(value => value.workspaceId === workspaceId && value.status !== 'open').sort((a, b) => (b.generation || 0) - (a.generation || 0));
+      for (const [index, value] of ended.entries()) {
+        if (index >= MAX_ENDED_SESSIONS) stores.sessions.delete(value.id);
+        else if ('checkpoint' in value || 'journalRaw' in value) stores.sessions.put(compactSession(value));
+      }
+    });
+    const recoveries = stores.recoveries.getAll();
+    recoveries.onsuccess = guard(() => {
+      const copies = recoveries.result.filter(value => value.workspaceId === workspaceId).sort((a, b) => (b.ordinal || 0) - (a.ordinal || 0) || String(b.dismissedAt || b.createdAt).localeCompare(String(a.dismissedAt || a.createdAt)));
+      for (const [index, copy] of copies.filter(value => !value.dismissed).entries()) if (index >= MAX_RECOVERIES) stores.recoveries.delete(copy.id);
+      for (const [index, copy] of copies.filter(value => value.dismissed).entries()) if (index >= MAX_RECOVERY_TOMBSTONES) stores.recoveries.delete(copy.id);
+    });
+    done(true);
   });
   const read = async () => {
     const head = await transaction('readonly', (stores, done, guard) => {
@@ -149,7 +192,7 @@ export function createWorkspaceRepository({
         const begin = () => {
           if (!isCurrent()) { abort(failure('Workspace acquisition was cancelled.')); return; }
           if (head.generation >= Number.MAX_SAFE_INTEGER) { done({ status: 'recovery', wrapper: head.wrapper, reason: 'Workspace generation is exhausted. Export recovery data before resetting.' }); return; }
-          const session = { id: token, token, workspaceId, generation: head.generation + 1, baseRevision: head.revision, savedSequence: 0, status: 'open' };
+          const session = { id: token, token, workspaceId, generation: head.generation + 1, baseRevision: head.revision, savedSequence: 0, status: 'open', checkpoint: { sequence: 0, wrapper: head.wrapper } };
           head = { ...head, generation: session.generation, session: token };
           unpublishedSession = { session, sequence: 0, wrapper: head.wrapper, committed: false, cancelled: false };
           stores.sessions.add(session);
@@ -195,22 +238,35 @@ export function createWorkspaceRepository({
           if (!validSession(previous, head, workspaceId)) { done({ status: 'recovery', wrapper: head.wrapper, reason: 'Workspace ownership records need recovery. Reload or export before resetting.' }); return; }
           const journal = journalRead(previous.token, journalHint);
           const final = journal.raw === null ? null : parseJournal(journal.raw, previous);
-          if (!final) {
-            done({ status: 'predecessor-pending', wrapper: head.wrapper, headRevision: head.revision, predecessor: previous, journalRaw: journal.raw, journalKey: journal.key, reason: journal.error ? 'The previous tab’s final edits cannot be read. Reload or explicitly recover the last saved workspace.' : journal.raw === null ? 'The previous tab has not confirmed its final edits. Editing is paused to protect them.' : 'The previous tab’s final edits are invalid or from a newer version. Export recovery data before continuing.' });
-            return;
+          let chosen = { wrapper: head.wrapper, sequence: previous.savedSequence };
+          const checkpoint = previous.checkpoint;
+          const checkpointWrapper = checkpoint && Number.isSafeInteger(checkpoint.sequence) && checkpoint.sequence > previous.savedSequence ? decode(checkpoint.wrapper) : null;
+          if (checkpointWrapper) chosen = { wrapper: checkpointWrapper, sequence: checkpoint.sequence };
+          if (checkpoint && ((!Number.isSafeInteger(checkpoint.sequence) || checkpoint.sequence < 0 || !decode(checkpoint.wrapper)) || (checkpoint.sequence === previous.savedSequence && !sameWrapper(checkpoint.wrapper, head.wrapper)))) {
+            archive(stores.recoveries, { kind: 'invalid-checkpoint', sourceKey: `checkpoint:${previous.token}`, raw: JSON.stringify(checkpoint), wrapper: decode(checkpoint.wrapper), reason: 'An earlier copy could not be restored and was kept for export.' });
           }
-          // Final journal bytes are immutable for this session. Ingest and
-          // claim the next session in the SAME transaction; no cache witness
-          // or freezable pagehide promise is needed after this acknowledgement.
-          head = { ...head, wrapper: final.wrapper, revision: id(), session: null };
-          stores.sessions.put({ ...previous, status: 'sealed', finalSequence: final.sequence, resolvedRevision: head.revision });
-          consumed = journal;
+          // An equal sequence is already acknowledged by the canonical head.
+          // Neither a stale checkpoint nor a cache-delayed journal may replace it.
+          if (final && final.sequence > chosen.sequence) chosen = final;
+          if (journal.raw !== null) {
+            if (!final) {
+              let parsed; try { parsed = JSON.parse(journal.raw); } catch { parsed = null; }
+              const obsolete = parsed?.protocol === 1 && parsed.workspaceId === workspaceId && parsed.token === previous.token && Number.isSafeInteger(parsed.sequence) && parsed.sequence <= chosen.sequence;
+              if (!obsolete) archive(stores.recoveries, { kind: 'unused-exit-journal', sourceKey: journal.key, raw: journal.raw, wrapper: parsed?.workspaceId === workspaceId ? decode(parsed.wrapper) : null, reason: 'An earlier exit copy was kept separately from the saved workspace.' });
+            }
+            consumed = journal;
+          }
+          // The caller owns the native lock: the predecessor can no longer edit.
+          // Read its acknowledged checkpoint and claim the successor atomically.
+          head = { ...head, wrapper: chosen.wrapper, revision: chosen.sequence > previous.savedSequence ? id() : head.revision, session: null };
+          stores.sessions.put({ ...compactSession(previous), status: 'sealed', finalSequence: chosen.sequence, resolvedRevision: head.revision, endedAt: new Date().toISOString() });
           begin();
         });
       });
     });
-    if (consumed) { try { storage?.removeItem(consumed.key); } catch {} }
+    if (consumed) removeCapturedJournal(consumed);
     if (observedHead || result.status === 'ready') await sweepJournals();
+    await pruneHistory();
     const recoveries = await listRecoveries();
     if (result.status === 'ready' && !isCurrent()) {
       // Cancellation after native transaction completion must not leave an
@@ -222,29 +278,40 @@ export function createWorkspaceRepository({
     return { ...result, recoveries };
   };
 
-  const commit = async ({ session, sequence, expectedHeadRevision, wrapper }) => {
+  const writeSnapshot = async ({ session, sequence, expectedHeadRevision, wrapper }, canonicalSave) => {
     if (!session || finalWritten.has(session.token)) throw failure('This writer session has already ended.');
     const canonical = decode(wrapper);
     if (!canonical || !Number.isSafeInteger(sequence) || sequence < 0) throw failure('Invalid workspace commit.');
     const result = await transaction('readwrite', (stores, done, guard, abort) => {
+      // A previously-created transaction may finish after graceful release.
+      // A call that only opens after release must not start new write work.
+      if (finalWritten.has(session.token)) { abort(failure('This writer session has already ended.')); return; }
       const request = stores.heads.get(workspaceId);
       request.onsuccess = guard(() => {
         const head = request.result;
-        if (finalWritten.has(session.token) || !validHead(head, workspaceId) || head.session !== session.token || head.generation !== session.generation || head.revision !== expectedHeadRevision) { abort(failure('Workspace ownership or revision changed. Your edits remain available for export.')); return; }
+        if (!validHead(head, workspaceId) || head.session !== session.token || head.generation !== session.generation || (canonicalSave && head.revision !== expectedHeadRevision)) { abort(failure('Workspace ownership or revision changed. Your edits remain available for export.')); return; }
         const previousRequest = stores.sessions.get(session.token);
         previousRequest.onsuccess = guard(() => {
           const current = previousRequest.result;
-          if (!validSession(current, head, workspaceId) || sequence < current.savedSequence) { abort(failure('An older workspace commit was rejected.')); return; }
-          const revision = id();
-          stores.heads.put({ ...head, wrapper: canonical, revision });
-          stores.sessions.put({ ...current, savedSequence: sequence });
+          if (!validSession(current, head, workspaceId) || current.baseRevision !== session.baseRevision) { abort(failure('Workspace ownership changed.')); return; }
+          const latestCheckpoint = current.checkpoint;
+          const checkpointSequence = Number.isSafeInteger(latestCheckpoint?.sequence) && decode(latestCheckpoint.wrapper) ? latestCheckpoint.sequence : current.savedSequence;
+          if (sequence < current.savedSequence || (!canonicalSave && sequence < checkpointSequence)) { abort(failure('An older workspace sequence was rejected.')); return; }
+          if (sequence === current.savedSequence && !sameWrapper(canonical, head.wrapper)) { abort(failure('This workspace sequence was already saved with different content.')); return; }
+          if (!canonicalSave && sequence === checkpointSequence && checkpointSequence > current.savedSequence && !sameWrapper(canonical, latestCheckpoint.wrapper)) { abort(failure('This checkpoint sequence already contains different content.')); return; }
+          const revision = canonicalSave && sequence > current.savedSequence ? id() : head.revision;
+          const checkpoint = checkpointSequence > sequence ? latestCheckpoint : { sequence, wrapper: sequence === current.savedSequence ? head.wrapper : canonical };
+          if (canonicalSave && sequence > current.savedSequence) stores.heads.put({ ...head, wrapper: canonical, revision });
+          stores.sessions.put({ ...current, savedSequence: canonicalSave ? sequence : current.savedSequence, checkpoint });
           done({ ok: true, revision, sequence });
         });
       });
     });
-    notices(result.revision);
+    if (canonicalSave) notices(result.revision);
     return result;
   };
+  const commit = values => writeSnapshot(values, true);
+  const checkpoint = values => writeSnapshot(values, false);
 
   const checkpointSync = ({ session, sequence, wrapper }) => {
     if (!session || finalWritten.has(session.token)) return { ok: false, reason: 'This writer session has already ended.' };
@@ -256,32 +323,42 @@ export function createWorkspaceRepository({
 
   const finishSync = ({ session, sequence, wrapper }) => {
     if (!session || finalWritten.has(session.token)) return { ok: false, reason: 'This writer session has already ended.' };
+    // Start the last IDB checkpoint synchronously while this connection exists.
+    // The browser may still kill it before completion, so the optional journal
+    // can retain newer unacknowledged edits; neither channel is a crash guarantee.
+    const pending = connection ? track(checkpoint({ session, sequence, wrapper })) : null;
+    if (pending) void pending.catch(() => {});
     finalWritten.add(session.token);
     const key = finalJournalKey(workspaceId, session.token);
     const raw = JSON.stringify({ protocol: 1, final: true, workspaceId, token: session.token, generation: session.generation, baseRevision: session.baseRevision, sequence, wrapper });
     let result;
     try { if (!storage) throw failure('Synchronous recovery storage is unavailable.'); storage.setItem(key, raw); result = { ok: true, key, raw }; }
     catch (error) { result = { ok: false, key, raw, error, reason: 'Final edits could not be journaled. Export the in-memory workspace before leaving.' }; }
-    // Never depend on async work finishing after pagehide. The next owner
-    // consumes the final journal or stays blocked behind the durable fence.
+    // close() aborts startup/cancel work. Lifecycle release instead lets existing
+    // transactions finish: their session fence prevents any successor overwrite.
     unpublishedSession = null;
-    close();
-    return result;
+    ++openingEpoch;
+    connection?.close(); connection = null; opening = null;
+    return { ...result, optional: true, pending };
   };
 
   const resolveInterrupted = async ({ predecessor, journalHint } = {}) => {
+    let preservedJournal;
     const result = await transaction('readwrite', (stores, done, guard, abort) => {
       const request = stores.heads.get(workspaceId);
       request.onsuccess = guard(() => {
         const head = request.result;
         if (!head || head.session !== predecessor.token || head.generation !== predecessor.generation) { abort(failure('The pending workspace changed. Reload before recovering.')); return; }
         const journal = journalRead(predecessor.token, journalHint);
-        archive(stores.recoveries, { kind: 'interrupted-session', reason: 'Explicitly resumed the last durable workspace before final edits could be confirmed.', wrapper: head.wrapper, raw: journal.raw, session: predecessor });
-        stores.sessions.put({ ...predecessor, status: 'interrupted', journalRaw: journal.raw });
+        preservedJournal = journal;
+        archive(stores.recoveries, { kind: 'interrupted-session', sourceKey: journal.key, reason: 'Earlier edits were kept separately before continuing.', wrapper: head.wrapper, raw: journal.raw, session: compactSession(predecessor) });
+        stores.sessions.put({ ...compactSession(predecessor), status: 'interrupted', endedAt: new Date().toISOString() });
         stores.heads.put({ ...head, session: null });
         done({ ok: true });
       });
     });
+    if (preservedJournal) removeCapturedJournal(preservedJournal);
+    await pruneHistory();
     notices(id());
     return result;
   };
@@ -289,23 +366,46 @@ export function createWorkspaceRepository({
   const archiveJournal = async ({ key, raw }) => {
     if (!key?.startsWith(`${JOURNAL_PREFIX}${encodeURIComponent(workspaceId)}:`) || raw === null) return false;
     const token = key.slice(key.lastIndexOf(':') + 1);
-    return transaction('readwrite', (stores, done, guard) => {
+    const result = await transaction('readwrite', (stores, done, guard) => {
       const request = stores.sessions.get(token);
       request.onsuccess = guard(() => {
         const session = request.result;
-        if (session?.status === 'sealed' || session?.journalRaw === raw) { done(false); return; }
+        let parsed; try { parsed = JSON.parse(raw); } catch { parsed = null; }
+        const candidate = parsed?.workspaceId === workspaceId ? decode(parsed.wrapper) : null;
+        if (session?.status === 'open') { done({ archived: false, remove: false }); return; }
+        const final = session ? parseJournal(raw, session) : null;
+        if (session?.status === 'sealed' && final && final.sequence <= (session.finalSequence ?? session.savedSequence)) { done({ archived: false, remove: true }); return; }
         if (!session) {
-          let parsed; try { parsed = JSON.parse(raw); } catch { parsed = null; }
-          archive(stores.recoveries, { kind: 'unknown-journal', raw, wrapper: parsed?.workspaceId === workspaceId ? decode(parsed.wrapper) : null, reason: 'Journal has no matching session record. Retained without replay.' });
-          done(true); return;
+          archive(stores.recoveries, { kind: 'unknown-journal', sourceKey: key, raw, wrapper: candidate, reason: 'An earlier exit copy was kept separately from the saved workspace.' });
+          done({ archived: true, remove: true }); return;
         }
-        if (session.status !== 'interrupted') { done(false); return; }
-        const final = parseJournal(raw, session);
-        archive(stores.recoveries, { kind: 'late-final-journal', reason: 'Final edits arrived after explicit recovery. They were retained separately and never replayed over the current workspace.', raw, wrapper: final?.wrapper || null, session });
-        stores.sessions.put({ ...session, journalRaw: raw });
-        done(true);
+        archive(stores.recoveries, { kind: 'late-final-journal', sourceKey: key, reason: 'Earlier exit edits were kept separately and did not replace your current workspace.', raw, wrapper: final?.wrapper || candidate, session: compactSession(session) });
+        stores.sessions.put(compactSession(session));
+        done({ archived: true, remove: true });
       });
     });
+    if (result.remove) removeCapturedJournal({ key, raw });
+    await pruneHistory();
+    return result.archived;
+  };
+
+  const dismissRecovery = async recoveryId => {
+    const result = await transaction('readwrite', (stores, done, guard) => {
+      const request = stores.recoveries.get(recoveryId);
+      request.onsuccess = guard(() => {
+        const copy = request.result;
+        if (!copy || copy.workspaceId !== workspaceId) { done({ ok: true }); return; }
+        const all = stores.recoveries.getAll();
+        all.onsuccess = guard(() => {
+          const ordinal = Math.max(0, ...all.result.filter(value => value.workspaceId === workspaceId).map(value => Number.isSafeInteger(value.ordinal) ? value.ordinal : 0)) + 1;
+          stores.recoveries.put({ id: copy.id, workspaceId, kind: copy.kind, sourceKey: copy.sourceKey, ordinal, createdAt: copy.createdAt, dismissedAt: new Date().toISOString(), dismissed: true });
+          done({ ok: true });
+        });
+      });
+    });
+    await pruneHistory();
+    notices(id());
+    return result;
   };
 
   // Storage events are notifications, not a durable delivery guarantee. A final
@@ -324,10 +424,14 @@ export function createWorkspaceRepository({
     for (const copy of copies) await archiveJournal(copy);
   };
 
-  const archiveLegacy = raw => transaction('readwrite', (stores, done) => {
-    if (raw !== null) archive(stores.recoveries, { kind: 'legacy-change', reason: 'An older Planner tab changed legacy storage after migration. It cannot replace the transactional workspace.', raw });
-    done(true);
-  });
+  const archiveLegacy = async raw => {
+    const result = await transaction('readwrite', (stores, done) => {
+      if (raw !== null) archive(stores.recoveries, { kind: 'legacy-change', reason: 'An older Planner tab changed legacy storage after migration. It cannot replace the transactional workspace.', raw });
+      done(true);
+    });
+    await pruneHistory();
+    return result;
+  };
 
   const reset = async () => {
     const journalCopies = [];
@@ -344,11 +448,16 @@ export function createWorkspaceRepository({
       const request = stores.heads.get(workspaceId);
       request.onsuccess = guard(() => {
         const previous = request.result;
-        if (previous) archive(stores.recoveries, { kind: 'reset-head', head: previous, wrapper: previous.wrapper, session: previous.session, reason: 'Workspace retained before explicit reset.' });
-        for (const copy of journalCopies) archive(stores.recoveries, { kind: 'reset-raw', ...copy, reason: 'Raw bytes retained before explicit reset.' });
+        if (previous) archive(stores.recoveries, { kind: 'reset-head', sourceKey: `head:${previous.revision}`, head: previous, wrapper: previous.wrapper, session: previous.session, reason: 'Workspace retained before explicit reset.' });
+        for (const copy of journalCopies) archive(stores.recoveries, { kind: 'reset-raw', sourceKey: copy.key.startsWith(JOURNAL_PREFIX) ? copy.key : undefined, ...copy, reason: 'Raw bytes retained before explicit reset.' });
         if (previous?.session) {
           const sessionRequest = stores.sessions.get(previous.session);
-          sessionRequest.onsuccess = guard(() => { if (sessionRequest.result) stores.sessions.put({ ...sessionRequest.result, status: 'interrupted', reset: true }); });
+          sessionRequest.onsuccess = guard(() => {
+            const session = sessionRequest.result;
+            if (!session) return;
+            if (session.checkpoint) archive(stores.recoveries, { kind: 'reset-checkpoint', sourceKey: `checkpoint:${session.token}`, wrapper: decode(session.checkpoint.wrapper), reason: 'Edits were kept before resetting the workspace.' });
+            stores.sessions.put({ ...compactSession(session), status: 'interrupted', reset: true, endedAt: new Date().toISOString() });
+          });
         }
         const wrapper = seedWrapper();
         const head = { id: workspaceId, wrapper, revision: id(), generation: Number.isSafeInteger(previous?.generation) && previous.generation >= 0 && previous.generation < Number.MAX_SAFE_INTEGER - 1 ? previous.generation + 1 : 1, session: null };
@@ -356,6 +465,8 @@ export function createWorkspaceRepository({
         done({ ok: true, wrapper, revision: head.revision });
       });
     });
+    for (const copy of journalCopies) if (copy.key.startsWith(JOURNAL_PREFIX)) removeCapturedJournal(copy);
+    await pruneHistory();
     notices(result.revision);
     return result;
   };
@@ -393,5 +504,5 @@ export function createWorkspaceRepository({
     return Promise.allSettled(Array.from(operations));
   }
 
-  return { open: (...args) => track(open(...args)), acquire: (...args) => track(acquire(...args)), read: (...args) => track(read(...args)), commit: (...args) => track(commit(...args)), checkpointSync, finishSync, resolveInterrupted: (...args) => track(resolveInterrupted(...args)), archiveJournal: (...args) => track(archiveJournal(...args)), archiveLegacy: (...args) => track(archiveLegacy(...args)), reset: (...args) => track(reset(...args)), exportStored: (...args) => track(exportStored(...args)), close, whenIdle: () => Promise.allSettled(Array.from(operations)), finalJournalKey: token => finalJournalKey(workspaceId, token) };
+  return { open: (...args) => track(open(...args)), acquire: (...args) => track(acquire(...args)), read: (...args) => track(read(...args)), commit: (...args) => track(commit(...args)), checkpoint: (...args) => track(checkpoint(...args)), checkpointSync, finishSync, dismissRecovery: (...args) => track(dismissRecovery(...args)), resolveInterrupted: (...args) => track(resolveInterrupted(...args)), archiveJournal: (...args) => track(archiveJournal(...args)), archiveLegacy: (...args) => track(archiveLegacy(...args)), reset: (...args) => track(reset(...args)), exportStored: (...args) => track(exportStored(...args)), close, whenIdle: () => Promise.allSettled(Array.from(operations)), finalJournalKey: token => finalJournalKey(workspaceId, token) };
 }

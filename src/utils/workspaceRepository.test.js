@@ -29,20 +29,21 @@ describe('transactional workspace authority and handoff fence', () => {
     const original = JSON.stringify(wrapper('Fresh under lock')); h.storage.setItem('planner_v1', original);
     const first = await repo.acquire({ token: 'A' });
     expect(first.wrapper.state.title).toBe('Fresh under lock');
-    expect(first.recoveries.some(copy => copy.raw === original)).toBe(true);
+    expect(first.recoveries.some(copy => copy.raw === original)).toBe(false); // Identical current copy is not a warning.
+    expect((await repo.exportStored()).recoveries.some(copy => copy.raw === original)).toBe(true);
     expect(h.storage.getItem('planner_v1')).toBe(original);
     repo.finishSync({ session: first.session, sequence: 0, wrapper: first.wrapper });
   });
 
-  it('never grants B behind open A when its cache has not observed A final journal', async () => {
+  it('opens B from the durable predecessor checkpoint even when its localStorage cache missed the final journal', async () => {
     const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
     const final = a.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('A focused final') });
     const b = h.make({ storage: { ...h.storage, getItem: key => key === final.key ? null : h.storage.getItem(key) } });
-    const blocked = await b.acquire({ token: 'B' });
-    expect(blocked.status).toBe('predecessor-pending');
-    expect(blocked.wrapper.state.title).toBe('Seed');
-    await expect(b.commit({ session: { token: 'B', generation: 2 }, sequence: 1, expectedHeadRevision: blocked.headRevision, wrapper: wrapper('B stale overwrite') })).rejects.toThrow(/ownership/i);
-    b.close();
+    const opened = await b.acquire({ token: 'B' });
+    expect(opened.status).toBe('ready');
+    expect(opened.wrapper.state.title).toBe('A focused final');
+    await expect(a.commit({ session: first.session, sequence: 2, expectedHeadRevision: first.headRevision, wrapper: wrapper('A stale overwrite') })).rejects.toThrow(/ownership|ended/i);
+    b.finishSync({ session: opened.session, sequence: 0, wrapper: opened.wrapper });
     const c = h.make(); const recovered = await c.acquire({ token: 'C' });
     expect(recovered.status).toBe('ready');
     expect(recovered.wrapper.state.title).toBe('A focused final');
@@ -52,7 +53,8 @@ describe('transactional workspace authority and handoff fence', () => {
   it('accepts exact final event bytes rather than a stale getItem and consumes them atomically', async () => {
     const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
     const checkpoint = a.checkpointSync({ session: first.session, sequence: 1, wrapper: wrapper('A focused final') });
-    const b = h.make(); expect((await b.acquire({ token: 'B', journalHint: { key: checkpoint.key, raw: checkpoint.raw } })).status).toBe('predecessor-pending');
+    const b = h.make(); expect((await b.read()).wrapper.state.title).toBe('Seed');
+    await a.close(); // Simulate no durable final checkpoint; exercise the optional exact-byte bridge itself.
     const final = a.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('A focused final') });
     const stale = h.make({ storage: { ...h.storage, getItem: key => key === final.key ? checkpoint.raw : h.storage.getItem(key) } });
     const next = await stale.acquire({ token: 'B', journalHint: { key: final.key, raw: final.raw } });
@@ -86,8 +88,8 @@ describe('transactional workspace authority and handoff fence', () => {
   it('archives interrupted and late final content before resuming; late data never replaces current head', async () => {
     const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
     const pending = a.checkpointSync({ session: first.session, sequence: 1, wrapper: wrapper('A checkpoint') }); a.close();
-    const b = h.make(); const blocked = await b.acquire({ token: 'B' }); expect(blocked.status).toBe('predecessor-pending');
-    await b.resolveInterrupted({ predecessor: blocked.predecessor });
+    const b = h.make();
+    await b.resolveInterrupted({ predecessor: first.session });
     const next = await b.acquire({ token: 'B' });
     const saved = await b.commit({ session: next.session, sequence: 1, expectedHeadRevision: next.headRevision, wrapper: wrapper('B current') });
     const lateRaw = JSON.stringify({ ...JSON.parse(pending.raw), final: true, sequence: 2, wrapper: wrapper('A later final') });
@@ -112,12 +114,14 @@ describe('transactional workspace authority and handoff fence', () => {
     const next = await h.make().acquire({ token: 'B' }); expect(next.wrapper.state.title).toBe('Initial');
   });
 
-  it('makes journal failure visible and keeps the durable fence closed', async () => {
+  it('reports optional journal failure without blocking a working durable checkpoint', async () => {
     const h = harness(); const repo = h.make(); const first = await repo.acquire({ token: 'A' });
     h.storage.setItem = () => { throw new Error('quota'); };
     expect(repo.checkpointSync({ session: first.session, sequence: 1, wrapper: wrapper('New text') }).ok).toBe(false);
-    expect(repo.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('New text') }).ok).toBe(false);
-    expect((await h.make().acquire({ token: 'B' })).status).toBe('predecessor-pending');
+    const final = repo.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('New text') });
+    expect(final.ok).toBe(false); expect(final.optional).toBe(true); await final.pending;
+    const next = await h.make().acquire({ token: 'B' });
+    expect(next.status).toBe('ready'); expect(next.wrapper.state.title).toBe('New text');
   });
 
   it('reset archives all visible head/journal/raw content and cannot resurrect an old generation', async () => {
@@ -185,11 +189,10 @@ describe('transactional workspace authority and handoff fence', () => {
 
   it.each(['startup', 'reader refresh'])('discovers an unseen interrupted final journal during %s without replaying it over the current head', async surface => {
     const h = harness(); const a = h.make(); const initial = await a.acquire({ token: 'A' });
+    await a.close(); // Exit bridge exists but was never acknowledged in IDB.
     const finalA = a.finishSync({ session: initial.session, sequence: 1, wrapper: wrapper('A unseen final X') });
     const b = h.make({ storage: { ...h.storage, getItem: key => key === finalA.key ? null : h.storage.getItem(key) } });
-    const blocked = await b.acquire({ token: 'B' }); expect(blocked.status).toBe('predecessor-pending'); expect(blocked.journalRaw).toBeNull();
-    await b.resolveInterrupted({ predecessor: blocked.predecessor });
-    const openedB = await b.acquire({ token: 'B' });
+    const openedB = await b.acquire({ token: 'B' }); expect(openedB.status).toBe('ready'); expect(openedB.wrapper.state.title).toBe('Seed');
     await b.commit({ session: openedB.session, sequence: 1, expectedHeadRevision: openedB.headRevision, wrapper: wrapper('B saved Y') });
     b.finishSync({ session: openedB.session, sequence: 1, wrapper: wrapper('B saved Y') });
     let cacheMiss = surface === 'reader refresh';
@@ -200,7 +203,7 @@ describe('transactional workspace authority and handoff fence', () => {
     cacheMiss = false;
     const read = await c.read(); expect(read.wrapper.state.title).toBe('B saved Y');
     expect(read.recoveries.filter(copy => copy.wrapper?.state.title === 'A unseen final X')).toHaveLength(1);
-    expect(h.storage.getItem(finalA.key)).toBe(finalA.raw);
+    expect(h.storage.getItem(finalA.key)).toBeNull(); // Removed only after its separate archive commits.
     c.finishSync({ session: openedC.session, sequence: 0, wrapper: openedC.wrapper });
   });
 

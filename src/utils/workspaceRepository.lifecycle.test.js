@@ -86,7 +86,7 @@ describe('workspace repository lifecycle and independent workspace boundaries', 
     } finally { await first.close(); await successor.close(); }
   });
 
-  it.each(['before open resolves', 'after transaction creation', 'while reopening'])('rejects a pre-finish queued commit %s', async timing => {
+  it.each(['existing connection', 'after transaction creation', 'while reopening'])('safely finishes or rejects a pre-release commit %s', async timing => {
     const h = harness(); const first = h.make();
     const acquired = await first.acquire({ token: 'A' });
     let transactionCreated;
@@ -104,8 +104,11 @@ describe('workspace repository lifecycle and independent workspace boundaries', 
     const pending = first.commit({ session: acquired.session, sequence: 2, expectedHeadRevision: acquired.headRevision, wrapper: wrapper('Queued Y') });
     const outcome = pending.then(() => 'accepted', () => 'rejected');
     if (transactionCreated) await transactionCreated;
-    const final = first.finishSync({ session: acquired.session, sequence: 1, wrapper: wrapper('Final X') });
-    expect(await outcome).toBe('rejected');
+    const final = first.finishSync({ session: acquired.session, sequence: 3, wrapper: wrapper('Final X') });
+    // Created IDB transactions can complete before the successor's fence.
+    // Calls still waiting for an open must not create new work after release.
+    expect(await outcome).toBe(timing === 'while reopening' ? 'rejected' : 'accepted');
+    await expect(first.commit({ session: acquired.session, sequence: 4, expectedHeadRevision: acquired.headRevision, wrapper: wrapper('Post-release Y') })).rejects.toThrow(/ended/i);
     expect(h.storage.getItem(final.key)).toBe(final.raw);
     const successor = h.make();
     try {
