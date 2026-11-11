@@ -398,7 +398,9 @@ describe('Storage safety', () => {
 
     expect(await screen.findByRole('button', { name: 'Export raw stored data', exact: true })).toBeEnabled();
     expect(screen.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'More options', exact: true }).closest('[inert]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'More options', exact: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Workspace not loaded', exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export raw stored data', exact: true }).closest('[inert]')).toBeNull();
     expect(localStorage.getItem('planner_v1')).toBe(raw);
     expect(await readStoredWorkspace()).toBeNull();
   });
