@@ -5,6 +5,7 @@ import { Avatar } from '../ui/Avatar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { downloadBackup } from '../../utils/backup';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpen, onLabelsOpen, onPrioritiesOpen, remindersOn, onToggleReminders, toast }) {
   const { state, dispatch, canUndo, canRedo, getPlanStats, getWorkspaceSnapshot } = usePlanner();
@@ -15,7 +16,15 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
   const [pendingImport, setPendingImport] = useState(null);
   const searchRef = useRef(null);
   const fileRef = useRef(null);
+  const overflowButtonRef = useRef(null);
   const overflowRef = useOutsideClick(() => setOverflowOpen(false), overflowOpen);
+  const closeOverflow = () => {
+    setOverflowOpen(false);
+    // Menu actions are removed before a newly opened dialog captures focus.
+    // Give that dialog a stable return target rather than a detached item.
+    overflowButtonRef.current?.focus();
+  };
+  useEscapeClose(overflowOpen, closeOverflow);
 
   // The input renders from a local draft and the SET_FILTER dispatch is
   // debounced — dispatching per keystroke re-renders every context consumer.
@@ -53,7 +62,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
 
   const handleExport = () => {
     downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION);
-    setOverflowOpen(false);
+    closeOverflow();
   };
 
   const handleFileSelect = async (e) => {
@@ -200,6 +209,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
         {/* Export / Import overflow */}
         <div className="relative" ref={overflowRef}>
           <button
+            ref={overflowButtonRef}
             onClick={() => setOverflowOpen(o => !o)}
             className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
             title="More options"
@@ -213,14 +223,14 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
             <div className="absolute right-0 top-10 z-50 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 py-1 min-w-56 animate-fade-in">
               {/* Mobile-only: actions that live in the header on larger screens */}
               <div className="sm:hidden">
-                <button onClick={() => { dispatch({ type: 'UNDO' }); setOverflowOpen(false); }} disabled={!canUndo} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                <button onClick={() => { dispatch({ type: 'UNDO' }); closeOverflow(); }} disabled={!canUndo} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                   <Undo2 size={14} className="text-gray-400" /> Undo
                 </button>
-                <button onClick={() => { dispatch({ type: 'REDO' }); setOverflowOpen(false); }} disabled={!canRedo} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                <button onClick={() => { dispatch({ type: 'REDO' }); closeOverflow(); }} disabled={!canRedo} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                   <Redo2 size={14} className="text-gray-400" /> Redo
                 </button>
                 {currentPlan && currentView !== 'mytasks' && (
-                  <button onClick={() => { onStatsOpen(); setOverflowOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                  <button onClick={() => { onStatsOpen(); closeOverflow(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                     <BarChart2 size={14} className="text-gray-400" /> Plan stats
                   </button>
                 )}
@@ -230,21 +240,21 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
               <button onClick={handleExport} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <Download size={14} className="text-gray-400" /> Export workspace
               </button>
-              <button onClick={() => { fileRef.current?.click(); setOverflowOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+              <button onClick={() => { fileRef.current?.click(); closeOverflow(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <Upload size={14} className="text-gray-400" /> Import workspace (replace)
               </button>
               <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
-              <button onClick={() => { onLabelsOpen(); setOverflowOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+              <button onClick={() => { onLabelsOpen(); closeOverflow(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <Tag size={14} className="text-gray-400" /> Manage labels
               </button>
-              <button onClick={() => { onPrioritiesOpen(); setOverflowOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+              <button onClick={() => { onPrioritiesOpen(); closeOverflow(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <Flag size={14} className="text-gray-400" /> Manage priorities
               </button>
-              <button onClick={() => { onToggleReminders(); setOverflowOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+              <button onClick={() => { onToggleReminders(); closeOverflow(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 {remindersOn ? <BellOff size={14} className="text-gray-400" /> : <Bell size={14} className="text-gray-400" />}
                 {remindersOn ? 'Disable daily reminders' : 'Enable daily reminders'}
               </button>
-              <button onClick={() => { onShortcutsOpen(); setOverflowOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+              <button onClick={() => { onShortcutsOpen(); closeOverflow(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                 <Keyboard size={14} className="text-gray-400" /> Keyboard shortcuts
               </button>
             </div>

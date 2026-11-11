@@ -554,7 +554,7 @@ export function BoardView({ onTaskClick, toast }) {
 
       {/* Bulk action bar */}
       {selectionActive && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 animate-fade-in">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex flex-wrap sm:flex-nowrap justify-center items-center gap-2 w-max max-w-[calc(100vw-2rem)] px-3 py-2 rounded-2xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 shadow-2xl border border-gray-200 dark:border-gray-700 animate-fade-in">
           <span className="text-sm font-medium px-1">
             {selectedIds.size} selected
             {hiddenSelected.length > 0 && (

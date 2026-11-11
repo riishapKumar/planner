@@ -134,7 +134,7 @@ export function TaskCard({ task, onClick, selected = false, onToggleSelect, sele
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); onToggleSelect?.(task.id); }}
         aria-label={selected ? `Deselect ${task.title}` : `Select ${task.title}`}
-        className={`absolute top-1.5 left-1.5 z-20 p-0.5 rounded bg-white/90 dark:bg-gray-800/90 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-opacity ${selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+        className={`absolute top-1.5 left-1.5 z-20 p-0.5 rounded bg-white/90 dark:bg-gray-800/90 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-opacity ${selected || selectionActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'}`}
       >
         {selected ? <CheckSquare size={15} className="text-blue-600" /> : <Square size={15} />}
       </button>

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { CheckCircle2, Circle, Clock, AlertCircle, Calendar, CalendarClock, CheckSquare } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { formatDate, isOverdue, isToday, parseISO } from '../../utils/dates';
@@ -60,7 +60,7 @@ function TaskRow({ task, plan, bucket, onTaskClick }) {
   );
 }
 
-function Section({ title, icon, tasks, plans, buckets, onTaskClick, accent = '' }) {
+function Section({ title, icon, tasks, plans, buckets, onTaskClick, accent = '', total = tasks.length }) {
   if (tasks.length === 0) return null;
   return (
     <div className="mb-6">
@@ -70,7 +70,7 @@ function Section({ title, icon, tasks, plans, buckets, onTaskClick, accent = '' 
         {/* One style for every section. The accent tints the digits only —
             `bg-current` previously painted the background the same colour as
             the text and then faded the whole chip, so the count was invisible. */}
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 dark:bg-gray-800 ${accent || 'text-gray-600 dark:text-gray-300'}`}>{tasks.length}</span>
+        <span className={`text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 dark:bg-gray-800 ${accent || 'text-gray-600 dark:text-gray-300'}`}>{total}</span>
       </div>
       <div className="space-y-0.5">
         {tasks.map(t => (
@@ -82,15 +82,17 @@ function Section({ title, icon, tasks, plans, buckets, onTaskClick, accent = '' 
 }
 
 export function MyTasksView({ onTaskClick }) {
-  const { state, applyFilters } = usePlanner();
+  const { state, dispatch, applyFilters } = usePlanner();
   const { tasks, plans, buckets } = state;
+  const [completedLimit, setCompletedLimit] = useState(20);
 
   // Respect the global search/filters, and hide tasks whose PLAN is archived
   // (they're not reachable from the sidebar, so surfacing them here strands
   // the user on an archived plan when clicked).
-  const allTasks = useMemo(
-    () => applyFilters(Object.values(tasks).filter(t => !t.archived && !plans[t.planId]?.archived)),
-    [tasks, plans, applyFilters]);
+  const activeTasks = useMemo(
+    () => Object.values(tasks).filter(t => !t.archived && !plans[t.planId]?.archived),
+    [tasks, plans]);
+  const allTasks = useMemo(() => applyFilters(activeTasks), [activeTasks, applyFilters]);
 
   const groups = useMemo(
     () => bucketByDue(allTasks.filter(t => !t.completed), new Date()),
@@ -99,7 +101,7 @@ export function MyTasksView({ onTaskClick }) {
   const incompleteCount = groups.overdue.length + groups.today.length + groups.thisWeek.length + groups.later.length + groups.noDate.length;
 
   const completed = useMemo(() =>
-    allTasks.filter(t => t.completed).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 20),
+    allTasks.filter(t => t.completed).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [allTasks]);
 
   const total = allTasks.length;
@@ -126,8 +128,9 @@ export function MyTasksView({ onTaskClick }) {
         {total === 0 ? (
           <EmptyState
             icon={CheckSquare}
-            title="No tasks yet"
-            description="Create a plan and start adding tasks to see them here."
+            title={activeTasks.length ? 'No tasks match your filters' : 'No tasks yet'}
+            description={activeTasks.length ? 'Try another search or clear your filters to see existing tasks.' : 'Create a plan and start adding tasks to see them here.'}
+            action={activeTasks.length ? { label: 'Clear filters', onClick: () => dispatch({ type: 'CLEAR_FILTERS' }) } : undefined}
           />
         ) : (
           <>
@@ -143,7 +146,12 @@ export function MyTasksView({ onTaskClick }) {
             <Section title="This Week" icon={<Calendar size={15} />} tasks={groups.thisWeek} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-blue-700 dark:text-blue-300" />
             <Section title="Later" icon={<CalendarClock size={15} />} tasks={groups.later} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-violet-700 dark:text-violet-300" />
             <Section title="No Due Date" icon={<Circle size={15} />} tasks={groups.noDate} plans={plans} buckets={buckets} onTaskClick={onTaskClick} />
-            <Section title="Completed" icon={<CheckCircle2 size={15} />} tasks={completed} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-green-700 dark:text-green-300" />
+            <Section title="Completed" icon={<CheckCircle2 size={15} />} tasks={completed.slice(0, completedLimit)} total={completed.length} plans={plans} buckets={buckets} onTaskClick={onTaskClick} accent="text-green-700 dark:text-green-300" />
+            {completed.length > completedLimit && (
+              <button onClick={() => setCompletedLimit(limit => limit + 20)} className="px-3 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg">
+                Show more completed tasks ({completed.length - completedLimit} remaining)
+              </button>
+            )}
           </>
         )}
       </div>
