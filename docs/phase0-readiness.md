@@ -114,9 +114,9 @@ acceptable substitute for occurrence identity/consumption semantics.
   verify the resulting main with required local/CI gates and approved-head
   ancestry. Only that evidence can establish readiness to start Phase 1.
 
-### Local integrated evidence
+### Local integrated evidence before the reduced-motion follow-up
 
-The final browser matrix ran in a clean verification worktree at
+The initial complete browser matrix ran in a clean verification worktree at
 `bc9f3dc04c0c0c15ef16174de3e06f8a19c9ecd5`, with a separate fresh `npm ci`,
 Node 24.16.0 and npm 11.13.0. Its ignored runner changes only the local preview
 port and report paths; test bounds and assertions match the tracked runner.
@@ -128,12 +128,12 @@ port and report paths; test bounds and assertions match the tracked runner.
 | Vitest | 1,028 passed in 53 files; zero failures or skipped tests |
 | Chromium, both themes and desktop/phone | 290 passed, 22 documented mode skips; zero failures, flakes or retries |
 | WebKit, both themes and desktop/phone | 264 passed, 48 documented mode skips; zero failures, flakes or retries |
-| Complete browser matrix | 554 passed / 70 skipped / 624 cases; two workers, retries disabled |
+| Complete browser matrix before the follow-up below | 554 passed / 70 skipped / 624 cases; two workers, retries disabled |
 
 Skips are explicit engine/viewport applicability: desktop mouse and native zoom,
 phone drawer/touch/agenda, Chromium CDP input, and Chromium-specific real BFCache.
 They are not suppressed defect cases. Emulated phone contexts do not establish
-physical-device acceptance. The final pass includes focused drafts, imports,
+physical-device acceptance. That pass includes focused drafts, imports,
 unseen final-journal recovery, recurrence, Schedule/Gantt, native desktop zoom
 and real Chromium BFCache.
 
@@ -149,6 +149,31 @@ and 8 failures from obsolete localStorage-based BFCache fixtures; WebKit had
 the two documents terminated. The corrected fixtures assert canonical storage
 and actual document closure. No runtime change, retry increase, expected-failure
 annotation or new skip was used to clear those failures.
+
+### Reduced-motion follow-up from actual CI evidence
+
+At published head `6c1f084`, push CI passed both engines without retries. PR
+merge-ref CI was green but its WebKit artifact recorded **263 passed, one flaky,
+48 skipped and one retry**: the toast contrast assertion initially measured
+1:1 and passed on retry. That head was not accepted or marked ready. Its raw
+reports, trace and first-attempt failure remain retained. A readable toast frame
+and the computed-style poll differ in that trace; exact WebKit timing is an
+inference, not proof of settled color-token failure or a frozen JavaScript clock.
+
+Reduced-motion presentation now disables decorative CSS animations/transitions
+instead of shortening opacity-zero entry animations to 0.01ms. No application
+state, focus, dismissal or removal depends on their completion events. Ordinary
+motion remains unchanged. A deterministic native-browser regression pauses the
+animation timeline and checks immediate dialog, confirmation and toast contrast
+and opacity, dismissal, plus the ordinary-motion control. It fails before this
+change and passes in all eight projects afterward, with no skips or retries.
+Existing contrast thresholds and assertions remain intact.
+
+This follow-up changes CSS and adds one browser case per project, so the prior
+554/70 matrix is historical evidence, not acceptance of the changed head. The
+full local matrix and both engine CI artifacts must be checked again. The
+published head and actual updated counts are recorded outside the source commit
+in the delivery handoff and PR metadata; no passing result is presumed here.
 
 The final delivery handoff and [PR #19](https://github.com/riishapKumar/planner/pull/19)
 record the published SHA, exact-head CI runs/artifacts and actual retry attempts.
