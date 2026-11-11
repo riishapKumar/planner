@@ -42,4 +42,38 @@ describe('workspace shortcuts respect modal interaction', () => {
     await user.keyboard('{Escape}');
     expect(taskCount()).toBe(before + 1);
   });
+
+  it('cannot open mutating palette commands over a pending deletion', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
+    await user.click(screen.getByRole('button', { name: 'Delete task', exact: true }));
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', { name: 'Delete task?' })).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('does not undo task edits while focus is in a property listbox', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
+    const title = screen.getByRole('textbox', { name: 'Task title' });
+    await user.clear(title);
+    await user.type(title, 'A committed task title{Enter}');
+    await user.click(screen.getByRole('button', { name: /^Priority:/ }));
+    expect(screen.getByRole('listbox', { name: 'Priority' })).toHaveFocus();
+    await user.keyboard('{Control>}z{/Control}');
+    expect(title).toHaveValue('A committed task title');
+  });
+
+  it('keeps the palette shortcut usable for opening and closing on the board', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: `Open task: ${taskName}` }));
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+  });
 });
