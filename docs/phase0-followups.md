@@ -1,5 +1,24 @@
 # Phase 0 decisions and follow-ups
 
+## Status update — 2026-11-10
+
+Phase 0 was approved, merged through [PR #17](https://github.com/riishapKumar/planner/pull/17),
+and verified on main `adcdb902`. The [subsequent bug audit](phase0-audit.md)
+records additional confirmed defects, corrections, verification, and remaining
+limits. The pre-merge status in the original ledger below is historical.
+
+UX-02 now has actual emulated-touch evidence: selection works, but its initial
+control was transparent, and the 320px bulk bar extended outside the viewport.
+The audit fixes both, plus tablet management controls. Physical-device
+verification remains outstanding. UX-01's possible banner flash remains
+unconfirmed. DEP-02 is closed following the upstream range correction and fresh
+zero-finding audits; see the [current dependency status](phase0-dependencies.md).
+
+The audit also records an unresolved recurring-task reopening behavior requiring
+a durable occurrence/consumption contract. It is not hidden by passing tests.
+
+## Original decision ledger
+
 This ledger separates accepted product scope from concerns that still need
 reproduction. It does not declare Phase 0 complete. The final integration PR
 requires review and explicit merge approval, followed by verification of the

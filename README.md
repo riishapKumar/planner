@@ -123,9 +123,15 @@ investigation and the replacement exact-head verification.
 The [final Phase 0 integration record](docs/phase0-final-integration.md) records
 preserved branches, focused-draft corrections, zoom measurements, verification
 results and known limits. The [earlier acceptance record](docs/phase0-acceptance.md)
-is superseded history. The [dependency review](docs/phase0-dependencies.md) classifies audit
-findings and retains the open development-dependency finding DEP-02. The
+is superseded history. The [dependency review](docs/phase0-dependencies.md) records
+the historical findings and current upstream resolution of DEP-02. The
 [follow-up ledger](docs/phase0-followups.md) separates accepted product decisions
-from unconfirmed UX concerns. Phase 0 is complete only after the final
-integration PR receives explicit merge approval, is merged, and the resulting
-main baseline passes its required checks.
+from unconfirmed UX concerns.
+
+Phase 0 was approved and merged through [PR #17](https://github.com/riishapKumar/planner/pull/17)
+and verified at main `adcdb902`. The [2026-11-10 bug audit](docs/phase0-audit.md)
+records the subsequent import/export, calendar, keyboard, touch and view fixes,
+their actual gates, and remaining limits. Both fresh dependency audits now
+report zero findings following the upstream range correction. Existing
+branches/worktrees and in-progress feature
+work are preserved; audit corrections require their own review.

@@ -1,5 +1,18 @@
 # Phase 0 dependency review
 
+## Current status — 2026-11-10
+
+DEP-02 is closed as an upstream affected-range correction. The
+[reviewed minimatch advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249),
+updated 2026-11-04, now lists `>=7.0.0, <11.0.1`; the unchanged installed and
+locked version is 3.1.5. Fresh production and full `npm audit --json` both report
+zero findings. No dependency update, override, suppression or lint downgrade
+produced that result. See [the audit evidence](phase0-audit-storage.md#dep-02-applicability-update).
+The original seven moderate findings and the investigation below remain
+historical evidence; their former open status is superseded by this update.
+
+## Historical review — 2026-10-31
+
 Reviewed 2026-10-31 against the captured initial full `npm audit --json` and
 package-lock, with read-only npm registry metadata and maintainer advisories.
 The initial report contains **21 affected package entries: 9 high, 12 moderate**;
