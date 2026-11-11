@@ -864,8 +864,8 @@ export function PlannerProvider({ children }) {
       });
     };
     const release = () => {
-      // A hidden tab may then receive pagehide/unmount. Do not abort the final
-      // already-created IDB transaction on the second lifecycle notification.
+      // A hidden tab may then receive pagehide/unmount. Do not recapture its
+      // finalized journal or restart storage work on the second notification.
       if (released) return;
       released = true;
       clearTimeout(saveRef.current);

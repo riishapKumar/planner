@@ -283,8 +283,8 @@ export function createWorkspaceRepository({
     const canonical = decode(wrapper);
     if (!canonical || !Number.isSafeInteger(sequence) || sequence < 0) throw failure('Invalid workspace commit.');
     const result = await transaction('readwrite', (stores, done, guard, abort) => {
-      // A previously-created transaction may finish after graceful release.
-      // A call that only opens after release must not start new write work.
+      // Delayed connection opening must not start writes for an ended token.
+      // Requests created while active still validate the current durable fence.
       if (finalWritten.has(session.token)) { abort(failure('This writer session has already ended.')); return; }
       const request = stores.heads.get(workspaceId);
       request.onsuccess = guard(() => {
