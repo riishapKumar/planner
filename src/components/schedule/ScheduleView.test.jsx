@@ -11,7 +11,7 @@ const makeTask = (id, dueDate, extra = {}) => ({
   id, planId: 'p1', bucketId: 'b1', title: `Scheduled task ${id}`, description: '',
   priority: 'medium', startDate: null, dueDate, assigneeIds: [], labelIds: [],
   checklist: [], notesList: [], recurrence: null, recurrenceEnd: null,
-  recurrenceAnchor: null, meeting: null, completed: false, archived: false,
+  recurrenceAnchor: null, recurrenceProcessed: false, meeting: null, completed: false, archived: false,
   order: 0, createdAt: STAMP, updatedAt: STAMP, ...extra,
 });
 

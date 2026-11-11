@@ -1,6 +1,7 @@
 import { format } from 'date-fns';
 import { SCHEMA_VERSION } from '../context/PlannerContext';
 import { normalizeState } from '../context/normalize';
+import { migrateRecurrenceV5 } from './recurrence';
 
 // Per-plan transfer format. Distinct from the whole-workspace backup wrapper.
 // Shape: { type: 'planner-plan', version, plan, buckets[], tasks[], members[], labels[], priorities?[] }
@@ -65,12 +66,13 @@ export function transformPlanBundle(bundle, generateId) {
   const sourceTasks = bundle.tasks.map(t => ({ ...t, planId: sourcePlanId, bucketId: bucketIds.has(t.bucketId) ? t.bucketId : sourceBuckets[0]?.id }));
   const keyed = records => Object.fromEntries(records.map(record => [record.id, record]));
   const bundledPriorities = Array.isArray(bundle.priorities) && bundle.priorities.length > 0;
-  const canonical = normalizeState({
+  const sourceState = {
     plans: { [sourcePlanId]: bundle.plan }, buckets: keyed(sourceBuckets), tasks: keyed(sourceTasks),
     members: keyed(bundle.members), labels: keyed(bundle.labels),
     priorities: bundledPriorities ? keyed(bundle.priorities) : undefined,
     currentPlanId: sourcePlanId, currentView: 'board', filters: {},
-  }, { now });
+  };
+  const canonical = normalizeState(bundle.version < 6 ? migrateRecurrenceV5(sourceState) : sourceState, { now });
 
   const idMap = records => new Map(Object.values(records).map(record => [record.id, generateId()]));
   const bucketIdMap = idMap(canonical.buckets);

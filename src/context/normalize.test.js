@@ -827,8 +827,8 @@ describe('migrate — malformed backups at every supported version', () => {
     expect(out.tasks.t1.meeting).toBeNull();
   });
 
-  it('is at SCHEMA_VERSION 5 — the recovery marker and nullable meeting start are real schema changes', () => {
-    expect(SCHEMA_VERSION).toBe(5);
+  it('is at SCHEMA_VERSION 6 — recurrence processing survives reopen, save and import', () => {
+    expect(SCHEMA_VERSION).toBe(6);
   });
 
   it('carries a v4 backup forward to 5 without altering user data', () => {

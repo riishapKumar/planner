@@ -858,7 +858,7 @@ describe('normalizeState — corrupted backups are repaired, not rejected', () =
         priority: 'medium', startDate: null, dueDate: '2026-03-01',
         labelIds: ['l1'], assigneeIds: ['m1'],
         checklist: [{ id: 'c1', text: 'step', completed: true }], notesList: [],
-        recurrence: null, recurrenceEnd: null, recurrenceAnchor: null, meeting: null,
+        recurrence: null, recurrenceEnd: null, recurrenceAnchor: null, recurrenceProcessed: false, meeting: null,
         completed: false, archived: false, order: 0,
         createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
       } },

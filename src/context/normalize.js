@@ -382,6 +382,8 @@ export function normalizeState(state, { now: nowOption } = {}) {
       recurrence: RECURRENCES.includes(t.recurrence) ? t.recurrence ?? null : null,
       recurrenceEnd: normalizeRecurrenceEnd(t.recurrenceEnd),
       recurrenceAnchor: recurrenceAnchor(t.recurrenceAnchor),
+      recurrenceProcessed: typeof t.recurrenceProcessed === 'boolean'
+        ? t.recurrenceProcessed : !!t.completed && ['daily', 'weekly', 'monthly'].includes(t.recurrence),
       meeting: normalizeMeeting(t.meeting, resolveMember, now),
       completed: !!t.completed,
       archived: !!t.archived,

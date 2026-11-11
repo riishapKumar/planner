@@ -51,7 +51,7 @@ export function generateSeedData() {
             { id: generateId(), text: 'Prototype and test', completed: false },
             { id: generateId(), text: 'Developer handoff', completed: false },
           ],
-          notes: '', completed: false, order: 0, createdAt: now, updatedAt: now,
+          notes: '', recurrenceProcessed: false, completed: false, order: 0, createdAt: now, updatedAt: now,
         },
         [t2]: {
           id: t2, planId, bucketId: b2, title: 'Implement search indexing', description: 'Add full-text search capabilities using Elasticsearch. Index all user content and provide real-time results.',
@@ -62,7 +62,7 @@ export function generateSeedData() {
             { id: generateId(), text: 'Implement indexing pipeline', completed: false },
             { id: generateId(), text: 'Build search UI', completed: false },
           ],
-          notes: '', completed: false, order: 1, createdAt: now, updatedAt: now,
+          notes: '', recurrenceProcessed: false, completed: false, order: 1, createdAt: now, updatedAt: now,
         },
         [t3]: {
           id: t3, planId, bucketId: b1, title: 'Refactor authentication module', description: 'Migrate from JWT to OAuth2 with refresh token rotation and improve session management.',
@@ -72,7 +72,7 @@ export function generateSeedData() {
             { id: generateId(), text: 'Implement OAuth2 provider', completed: false },
             { id: generateId(), text: 'Update all API endpoints', completed: false },
           ],
-          notes: '', completed: false, order: 0, createdAt: now, updatedAt: now,
+          notes: '', recurrenceProcessed: false, completed: false, order: 0, createdAt: now, updatedAt: now,
         },
         [t4]: {
           id: t4, planId, bucketId: b3, title: 'API rate limiting & throttling', description: 'Add per-user rate limiting to prevent abuse. Implement sliding window algorithm with Redis.',
@@ -83,7 +83,7 @@ export function generateSeedData() {
             { id: generateId(), text: 'Add middleware', completed: true },
             { id: generateId(), text: 'Write tests', completed: false },
           ],
-          notes: 'Needs review from the security team before merging.', completed: false, order: 0, createdAt: now, updatedAt: now,
+          notes: 'Needs review from the security team before merging.', recurrenceProcessed: false, completed: false, order: 0, createdAt: now, updatedAt: now,
         },
         [t5]: {
           id: t5, planId, bucketId: b4, title: 'Set up CI/CD pipeline', description: 'Automated testing and deployment using GitHub Actions. Deploy to staging on PR merge, production on release tag.',
@@ -94,7 +94,7 @@ export function generateSeedData() {
             { id: generateId(), text: 'Set up staging environment', completed: true },
             { id: generateId(), text: 'Configure production deploy', completed: true },
           ],
-          notes: '', completed: true, order: 0, createdAt: now, updatedAt: now,
+          notes: '', recurrenceProcessed: false, completed: true, order: 0, createdAt: now, updatedAt: now,
         },
         [t6]: {
           id: t6, planId, bucketId: b1, title: 'Mobile responsive layouts', description: 'Ensure all pages work correctly on mobile devices. Focus on breakpoints at 375px, 768px, and 1024px.',
@@ -104,7 +104,7 @@ export function generateSeedData() {
             { id: generateId(), text: 'Implement mobile nav', completed: false },
             { id: generateId(), text: 'Test on real devices', completed: false },
           ],
-          notes: '', completed: false, order: 1, createdAt: now, updatedAt: now,
+          notes: '', recurrenceProcessed: false, completed: false, order: 1, createdAt: now, updatedAt: now,
         },
         [t7]: {
           id: t7, planId: plan2Id, bucketId: b5, title: 'Hero section redesign', description: 'Create an impactful hero with animated gradient and clear CTA.',
@@ -113,7 +113,7 @@ export function generateSeedData() {
             { id: generateId(), text: 'Gather inspiration', completed: true },
             { id: generateId(), text: 'Design 3 concepts', completed: false },
           ],
-          notes: '', completed: false, order: 0, createdAt: now, updatedAt: now,
+          notes: '', recurrenceProcessed: false, completed: false, order: 0, createdAt: now, updatedAt: now,
         },
       },
       members: {
