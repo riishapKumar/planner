@@ -1,6 +1,6 @@
-import { test, expect, boot, tabTo } from './fixtures.js';
+import { test, expect, boot, tabTo, readStoredWorkspace } from './fixtures.js';
 
-const readTask = page => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1']);
+const readTask = async page => (await readStoredWorkspace(page)).state.tasks['task-1'];
 
 test('Schedule uses the shared picker to jump directly to a month and year', async ({ page }, testInfo) => {
   await boot(page, { view: 'schedule', theme: testInfo.project.metadata.theme });

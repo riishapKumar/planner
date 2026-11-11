@@ -1,4 +1,4 @@
-import { test, expect, boot, workspace, readDownload } from './fixtures.js';
+import { test, expect, boot, workspace, readDownload, readStoredWorkspace } from './fixtures.js';
 
 for (const sample of [
   { name: 'Pacific winter', zone: 'America/Los_Angeles', start: '2028-02-29T09:00', utc: '20280229T170000Z', end: '20280229T173000Z' },
@@ -32,7 +32,7 @@ test('clearing a meeting date leaves it unscheduled until a date is chosen', asy
   await expect(page.getByRole('button', { name: 'Meeting time', exact: true })).toBeDisabled();
   await expect(page.getByRole('link', { name: 'Open in Outlook', exact: true })).toHaveCount(0);
   await expect(page.getByText('This meeting has no date yet — pick one to send the invite or add it to a calendar.')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].meeting.start)).toBeNull();
+  await expect.poll(async () => (await readStoredWorkspace(page)).state.tasks['task-1'].meeting.start).toBeNull();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Meeting date: none selected', exact: true })).toBeVisible();
 });
@@ -81,7 +81,7 @@ test('meeting time supports arrow selection and Escape returns focus to its trig
     await expect(trigger).toHaveText('9:30 AM');
     await expect(trigger).toBeFocused();
   }
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].meeting.start)).toBe(testInfo.project.use.hasTouch ? '2028-02-29T09:30' : '2028-02-29T09:15');
+  await expect.poll(async () => (await readStoredWorkspace(page)).state.tasks['task-1'].meeting.start).toBe(testInfo.project.use.hasTouch ? '2028-02-29T09:30' : '2028-02-29T09:15');
 });
 
 test('an unexportable imported duration stays editable and can be repaired', async ({ page }, testInfo) => {
