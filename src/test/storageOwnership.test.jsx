@@ -107,16 +107,21 @@ describe('workspace ownership at persistence boundaries', () => {
     } finally { open.mockRestore(); }
   });
 
-  it('requires explicit recovery after a failed final journal and retains focused checkpoint text', async () => {
-    const user = userEvent.setup(); const { taskId } = seed(); render(<App />); await appReady();
+  it('automatically restores acknowledged focused text when the optional final journal fails', async () => {
+    const user = userEvent.setup(); const { taskId } = seed(); const view = render(<App />); await appReady();
     await user.click(screen.getByRole('button', { name: 'Open task: Original task' })); fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Retained checkpoint text' } });
+    const repository = createPlannerRepository();
+    await waitFor(async () => expect((await repository.exportStored()).sessions.find(session => session.status === 'open')?.checkpoint?.wrapper.state.tasks[taskId].title).toBe('Retained checkpoint text'));
+    await repository.close();
     const nativeSet = Storage.prototype.setItem; const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function(key, value) { if (key.startsWith('planner_final_v1:') && JSON.parse(value).final === true) throw new Error('Final journal quota'); return nativeSet.call(this, key, value); });
     fireEvent(window, new Event('pagehide')); set.mockRestore(); restore();
-    await screen.findByRole('button', { name: 'Recover last saved workspace' });
-    expect((await stored()).tasks[taskId].title).toBe('Original task');
-    await user.click(screen.getByRole('button', { name: 'Recover last saved workspace' })); await user.click(screen.getByRole('button', { name: 'Recover saved workspace', exact: true })); await appReady();
-    expect(screen.getByRole('button', { name: 'Open task: Original task' })).toBeInTheDocument(); expect(screen.getAllByRole('button', { name: /Export unsaved workspace/ }).length).toBeGreaterThan(0);
-    const repository = createPlannerRepository(); expect((await repository.exportStored()).recoveries.some(copy => copy.raw?.includes('Retained checkpoint text'))).toBe(true); await repository.close();
+    await appReady();
+    expect(screen.queryByRole('button', { name: 'Recover last saved workspace' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open task: Retained checkpoint text' })).toBeInTheDocument();
+    expect((await stored()).tasks[taskId].title).toBe('Retained checkpoint text');
+    expect(screen.queryByRole('button', { name: /Export copy/ })).not.toBeInTheDocument();
+    view.unmount(); render(<App />); await appReady();
+    expect(screen.getByRole('button', { name: 'Open task: Retained checkpoint text' })).toBeInTheDocument();
   });
 
   it('clears reader diagnostics after canonical reads recover, retaining earlier focused text', async () => {

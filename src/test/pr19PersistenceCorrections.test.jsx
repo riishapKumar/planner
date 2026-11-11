@@ -86,6 +86,33 @@ describe('PR 19 persistence review corrections', () => {
     expect((await readStoredWorkspace()).state.tasks[taskId].title).toBe('Saved when this tab became hidden');
   });
 
+  it('immediately hides an imported current copy while retaining a different unreadable copy', async () => {
+    const { taskId, current } = await seedCopies();
+    const repository = createPlannerRepository();
+    const db = await repository.open();
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('recoveries', 'readwrite');
+      transaction.objectStore('recoveries').put({ id: 'unreadable-copy', workspaceId: 'local-default', kind: 'unknown-journal', raw: '{original unreadable bytes', createdAt: new Date().toISOString() });
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error);
+    });
+    await repository.close();
+    const view = mount();
+    await editable();
+    expect(planner.recoveryCopies).toHaveLength(2);
+    const earlier = planner.recoveryCopies.find(copy => copy.snapshot);
+    act(() => planner.dispatch({ type: 'IMPORT_STATE', payload: earlier.snapshot }));
+    await waitFor(() => expect(planner.recoveryCopies).toHaveLength(1));
+    expect(planner.recoveryCopies[0].raw).toBe('{original unreadable bytes');
+    await waitFor(async () => expect((await readStoredWorkspace()).state.tasks[taskId].title).toBe('An earlier saved title'));
+    view.unmount();
+    mount();
+    await editable();
+    expect(planner.recoveryCopies).toHaveLength(2);
+    expect(planner.recoveryCopies.find(copy => copy.raw)?.raw).toBe('{original unreadable bytes');
+    expect(planner.recoveryCopies.filter(copy => copy.snapshot).map(copy => copy.snapshot.tasks[taskId].title)).toEqual([current.tasks[taskId].title]);
+  });
+
   it('retains a read-only raw export when coordination and randomUUID are unavailable', async () => {
     const generated = generateSeedData();
     const raw = JSON.stringify({ version: 5, state: generated.state });

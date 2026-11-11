@@ -627,6 +627,12 @@ export function PlannerProvider({ children }) {
     }
     if (conflicts.length) setDraftEpoch(value => value + 1);
     rememberWorkspace(snapshot);
+    // Imports, undo and focused input can make an earlier copy current without
+    // a cross-tab notification. Do not keep offering that same content again.
+    setRecoveryCopies(previous => {
+      const different = previous.filter(copy => !copy.snapshot || !sameContent(copy.snapshot, snapshot));
+      return different.length === previous.length ? previous : different;
+    });
     return snapshot;
   }, [retainUnsaved]);
   const checkpoint = useCallback(function scheduleCheckpoint() {
@@ -809,6 +815,7 @@ export function PlannerProvider({ children }) {
         applyResult(result, expected);
       } catch (error) {
         if (current(expected)) {
+          exposeReleasedConflicts(null);
           blockedRef.current = true;
           setStorageProblem(error.message || 'Browser storage is unavailable. Export your data and reload.');
           setSaveFailed(true); setOwnership('unavailable');

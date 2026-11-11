@@ -10,6 +10,7 @@ import { JOURNAL_PREFIX, WORKSPACE_NOTICE, DEFAULT_WORKSPACE } from '../utils/wo
 import { renderReady } from './renderReady';
 import { readStoredWorkspace } from './workspaceStorage';
 import * as backup from '../utils/backup';
+import { IDBDatabase } from 'fake-indexeddb';
 
 function seed() {
   const generated = generateSeedData();
@@ -185,12 +186,22 @@ describe('focused task text persistence', () => {
   it('offers failure export inside the task editor and includes the focused text', async () => {
     const user = userEvent.setup(); const { taskId } = seed(); await renderReady(<App />); await user.click(screen.getByRole('button', { name: 'Open task: Draft acceptance task' }));
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Quota'); }); const error = vi.spyOn(console, 'error').mockImplementation(() => {}); const download = vi.spyOn(backup, 'downloadBackup').mockImplementation(() => {});
+    // Failed localStorage alone no longer means saving failed. Exercise an
+    // actual canonical/checkpoint write failure as well as a denied exit bridge.
+    const nativeTransaction = IDBDatabase.prototype.transaction;
+    const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (...args) {
+      const tx = nativeTransaction.apply(this, args);
+      if (args[1] === 'readwrite') queueMicrotask(() => { try { tx.abort(); } catch {} });
+      return tx;
+    });
     try {
       fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Unsaved focused title' } }); fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Unsaved focused description' } });
       const dialog = screen.getByRole('dialog', { name: 'Task: Draft acceptance task' }); await within(dialog).findByRole('alert');
       await user.click(within(dialog).getByRole('button', { name: 'Export current workspace' }));
       expect(download).toHaveBeenCalledWith(expect.objectContaining({ tasks: expect.objectContaining({ [taskId]: expect.objectContaining({ title: 'Unsaved focused title', description: 'Unsaved focused description' }) }) }), SCHEMA_VERSION);
-      fireEvent(window, new Event('pagehide')); restore(); await waitFor(() => expect(screen.getByRole('button', { name: 'Export unsaved workspace 1' })).toBeInTheDocument());
-    } finally { set.mockRestore(); error.mockRestore(); download.mockRestore(); }
+      fireEvent(window, new Event('pagehide')); restore(); await waitFor(() => expect(screen.getByRole('button', { name: 'Export copy 1' })).toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'Export copy 1' }));
+      expect(download).toHaveBeenLastCalledWith(expect.objectContaining({ tasks: expect.objectContaining({ [taskId]: expect.objectContaining({ title: 'Unsaved focused title', description: 'Unsaved focused description' }) }) }), SCHEMA_VERSION);
+    } finally { transaction.mockRestore(); set.mockRestore(); error.mockRestore(); download.mockRestore(); }
   });
 });

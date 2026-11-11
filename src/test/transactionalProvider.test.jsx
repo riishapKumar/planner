@@ -6,6 +6,7 @@ import App from '../App';
 import { generateSeedData } from '../utils/seed';
 import { readStoredWorkspace } from './workspaceStorage';
 import * as backup from '../utils/backup';
+import { finalJournalKey } from '../utils/workspaceRepository';
 
 let planner;
 function Probe() { const value = usePlanner(); useEffect(() => { planner = value; }, [value]); return null; }
@@ -95,14 +96,20 @@ describe('transactional provider smoke', () => {
     localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state }));
     const a = createPlannerRepository(); const first = await a.acquire({ token: 'closed-A' });
     const withTitle = (base, title) => ({ ...base, tasks: { ...base.tasks, [taskId]: { ...base.tasks[taskId], title } } });
-    const finalA = a.finishSync({ session: first.session, sequence: 1, wrapper: { version: 6, state: withTitle(first.wrapper.state, 'Unseen final X') } });
+    // Model an exit journal whose IDB checkpoint never committed before A died.
+    // finishSync now also starts that checkpoint, so inject the unacknowledged
+    // bridge explicitly instead of accidentally making X durable in the setup.
+    const finalA = { key: finalJournalKey('local-default', first.session.token), raw: JSON.stringify({ protocol: 1, final: true, workspaceId: 'local-default', token: first.session.token, generation: first.session.generation, baseRevision: first.session.baseRevision, sequence: 1, wrapper: { version: 6, state: withTitle(first.wrapper.state, 'Unseen final X') } }) };
+    localStorage.setItem(finalA.key, finalA.raw);
+    await a.close();
     const storage = {
       getItem: key => key === finalA.key ? null : localStorage.getItem(key),
       setItem: (key, raw) => localStorage.setItem(key, raw), removeItem: key => localStorage.removeItem(key), key: index => localStorage.key(index),
       get length() { return localStorage.length; },
     };
-    const b = createPlannerRepository({ storage }); const interrupted = await b.acquire({ token: 'closed-B' });
-    await b.resolveInterrupted({ predecessor: interrupted.predecessor }); const second = await b.acquire({ token: 'closed-B' });
+    const b = createPlannerRepository({ storage }); const second = await b.acquire({ token: 'closed-B' });
+    expect(second.status).toBe('ready');
+    expect(second.wrapper.state.tasks[taskId].title).toBe('Durable original');
     const current = { version: 6, state: withTitle(second.wrapper.state, 'Current saved Y') };
     await b.commit({ session: second.session, sequence: 1, expectedHeadRevision: second.headRevision, wrapper: current }); b.finishSync({ session: second.session, sequence: 1, wrapper: current });
     const download = vi.spyOn(backup, 'downloadBackup').mockImplementation(() => {});
@@ -110,7 +117,7 @@ describe('transactional provider smoke', () => {
     try {
       await waitFor(() => expect(screen.queryByRole('status', { name: 'Read-only workspace', exact: true })).not.toBeInTheDocument());
       expect(screen.getByRole('button', { name: 'Open task: Current saved Y', exact: true })).toBeInTheDocument();
-      for (const button of screen.getAllByRole('button', { name: /Export unsaved workspace/ })) { expect(button.closest('[inert]')).toBeNull(); fireEvent.click(button); }
+      for (const button of screen.getAllByRole('button', { name: /Export copy/ })) { expect(button.closest('[inert]')).toBeNull(); fireEvent.click(button); }
       expect(download.mock.calls.some(([snapshot, version]) => snapshot.tasks[taskId].title === 'Unseen final X' && version === 6)).toBe(true);
       expect((await readStoredWorkspace()).state.tasks[taskId].title).toBe('Current saved Y');
     } finally { download.mockRestore(); view.unmount(); await a.close(); await b.close(); }
