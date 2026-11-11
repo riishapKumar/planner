@@ -8,6 +8,7 @@ import { validatePlanBundle, transformPlanBundle } from '../../utils/planTransfe
 import { Modal } from '../ui/Modal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 function ProgressRing({ pct, color, size = 32 }) {
   const r = 12, cx = 16, cy = 16;
@@ -151,6 +152,18 @@ export function Sidebar({ toast, mobileOpen, onClose }) {
 
   const closeMobile = () => onClose?.();
   const drawerTrapRef = useFocusTrap(mobileOpen);
+  useEscapeClose(mobileOpen, closeMobile);
+
+  // A drawer opened on a narrow screen becomes ordinary navigation at lg.
+  // Release its modal role/focus trap when that breakpoint is crossed.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const query = window.matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = () => { if (query.matches) onClose?.(); };
+    closeOnDesktop();
+    query.addEventListener('change', closeOnDesktop);
+    return () => query.removeEventListener('change', closeOnDesktop);
+  }, [mobileOpen, onClose]);
 
   return (
     <>

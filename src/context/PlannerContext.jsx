@@ -1,18 +1,20 @@
 import React, { createContext, useContext, useReducer, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { addDays, addMonths, parseISO, format, getDate, setDate, getDaysInMonth } from 'date-fns';
+import { format } from 'date-fns';
 import { generateSeedData } from '../utils/seed';
 import { defaultPriorities } from '../utils/colors';
 import { normalizeState } from './normalize';
 import { createWorkspaceLease } from '../utils/workspaceLease';
 import { rememberWorkspace } from '../utils/storage';
+import { createWorkspaceRepository, JOURNAL_PREFIX, WORKSPACE_NOTICE, LEGACY_WORKSPACE_KEY } from '../utils/workspaceRepository';
 import { stageTextDraft, mergeTextDrafts, recoveryDraftSnapshot, releasedDraftConflicts } from '../utils/taskDrafts';
+import { completeTaskEntries, migrateRecurrenceV5 } from '../utils/recurrence';
+import { createWorkspaceToken } from '../utils/workspaceToken';
 
 // Re-exported so existing importers (tests, migrate callers) keep working after
 // the two-pass implementation moved into its own module.
 export { normalizeState };
 
 const PlannerContext = createContext(null);
-const STORAGE_KEY = 'planner_v1';
 // v5 changed the canonical shape in two ways, both of which a v4 reader would
 // mishandle rather than merely ignore — which is why this is a version bump and
 // not a silent tightening:
@@ -21,7 +23,8 @@ const STORAGE_KEY = 'planner_v1';
 //     container from a user's own plan and would create duplicates.
 //   • `meeting.start` is now nullable, representing a meeting whose date could
 //     not be recovered. A v4 reader assumes a start exists.
-export const SCHEMA_VERSION = 5;
+// v6 records whether each occurrence has already evaluated its repeat rule.
+export const SCHEMA_VERSION = 6;
 
 export function validateState(obj) {
   if (!obj || typeof obj !== 'object') return false;
@@ -59,10 +62,8 @@ export function migrate(wrapper, { now } = {}) {
     // v2 had no per-task `meeting`. Reads all use `task.meeting?.…` so absence
     // is already safe — this just normalizes the shape so exports and the
     // task factory agree.
-    const tasks = {};
-    for (const [id, t] of taskEntries(state)) {
-      tasks[id] = isRecord(t) && t.meeting === undefined ? { ...t, meeting: null } : t;
-    }
+    const tasks = Object.fromEntries(taskEntries(state).map(([id, t]) =>
+      [id, isRecord(t) && t.meeting === undefined ? { ...t, meeting: null } : t]));
     state = { ...state, tasks };
     version = 3;
   }
@@ -70,12 +71,11 @@ export function migrate(wrapper, { now } = {}) {
     // v3 allowed exactly one assignee per task. Widen to a list, preserving the
     // existing person; `null` (unassigned) becomes an empty list. filters carry
     // the same rename so saved/quick filters keep working.
-    const tasks = {};
-    for (const [id, t] of taskEntries(state)) {
-      if (!isRecord(t)) { tasks[id] = t; continue; }
+    const tasks = Object.fromEntries(taskEntries(state).map(([id, t]) => {
+      if (!isRecord(t)) return [id, t];
       const { assigneeId, ...rest } = t;
-      tasks[id] = { ...rest, assigneeIds: assigneeId ? [assigneeId] : (t.assigneeIds || []) };
-    }
+      return [id, { ...rest, assigneeIds: assigneeId ? [assigneeId] : (t.assigneeIds || []) }];
+    }));
     state = { ...state, tasks };
     version = 4;
   }
@@ -86,53 +86,24 @@ export function migrate(wrapper, { now } = {}) {
     // as the recovery container and having orphan tasks filed into it.
     const strip = (slice) => {
       if (!isRecord(slice)) return slice;
-      const out = {};
-      for (const [id, r] of Object.entries(slice)) {
-        if (!isRecord(r)) { out[id] = r; continue; }
+      return Object.fromEntries(Object.entries(slice).map(([id, r]) => {
+        if (!isRecord(r)) return [id, r];
         const { recovered: _unknownInV4, ...rest } = r;
-        out[id] = rest;
-      }
-      return out;
+        return [id, rest];
+      }));
     };
     state = { ...state, plans: strip(state.plans), buckets: strip(state.buckets) };
     version = 5;
+  }
+  if (version === 5) {
+    state = migrateRecurrenceV5(state);
+    version = 6;
   }
   // Every entry point that trusts stored data goes through here (localStorage
   // load and workspace file import), so this is the one place to repair it.
   // `now` is threaded from the load/import boundary so one repair uses a single
   // reference instant and the result is reproducible.
   return version === SCHEMA_VERSION ? normalizeState(state, { now }) : null;
-}
-
-// Loading is read-only. Even copying unreadable bytes to the backup key waits
-// for exclusive ownership; replacing the original additionally needs consent.
-function load() {
-  let raw = null;
-  try {
-    raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { state: null, raw: null, problem: null };
-    const wrapper = JSON.parse(raw);
-    if (!wrapper || typeof wrapper.version !== 'number') return { state: null, raw, problem: 'unreadable' };
-    // One reference instant for the whole repair — this is the load boundary
-    // that makes normalization reproducible instead of clock-dependent.
-    const state = migrate(wrapper, { now: new Date().toISOString() });
-    if (!state || !validateState(state)) return { state: null, raw, problem: 'unreadable' };
-    return { state, raw, problem: null };
-  } catch {
-    return { state: null, raw, problem: raw !== null ? 'unreadable' : 'unavailable' };
-  }
-}
-
-// Returns true when the write succeeded so the provider can surface failures
-// (e.g. QuotaExceededError) instead of silently losing every edit after them.
-function save(state) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: SCHEMA_VERSION, state }));
-    return true;
-  } catch (err) {
-    console.error('Planner: failed to save to localStorage', err);
-    return false;
-  }
 }
 
 const EMPTY_FILTERS = {
@@ -208,77 +179,9 @@ export function computePlanStats(tasks) {
 
 function seedState() {
   const seed = generateSeedData();
-  return { ...seed.state, currentPlanId: seed.firstPlanId };
-}
-
-// Completion semantics for one task, shared by single and bulk complete.
-// Returns tasks-slice patches: the completed original plus, for recurring
-// tasks whose end condition allows it, the next occurrence under `nextId`.
-// Recurrence end: null = forever; {type:'after',remaining} counts occurrences
-// left INCLUDING the current; {type:'on',date} stops once the next occurrence
-// would pass the end date.
-function completeTaskEntries(task, nextId, now) {
-  const completedTask = { ...task, completed: true, updatedAt: now };
-  // Non-recurring: just complete it, generate nothing.
-  if (!task.recurrence) return { [task.id]: completedTask };
-
-  // Monthly series anchor to their original day-of-month so a task due on the
-  // 31st clamps in short months (Feb 28) but RETURNS to the 31st afterwards
-  // instead of drifting permanently. The anchor is captured on first advance
-  // and carried on every generated occurrence.
-  const anchor = task.recurrenceAnchor || {
-    start: task.startDate ? getDate(parseISO(task.startDate)) : null,
-    due: task.dueDate ? getDate(parseISO(task.dueDate)) : null,
-  };
-
-  const advance = (dateStr, anchorDay) => {
-    if (!dateStr) return dateStr;       // only advance dates that exist
-    const base = parseISO(dateStr);
-    if (task.recurrence === 'monthly') {
-      const nextMonth = addMonths(setDate(base, 1), 1);
-      const day = Math.min(anchorDay ?? getDate(base), getDaysInMonth(nextMonth));
-      return format(setDate(nextMonth, day), 'yyyy-MM-dd');
-    }
-    const d = task.recurrence === 'daily' ? addDays(base, 1) : addDays(base, 7);
-    return format(d, 'yyyy-MM-dd');
-  };
-  const nextStart = advance(task.startDate, anchor.start);
-  const nextDue = advance(task.dueDate, anchor.due);
-
-  const end = task.recurrenceEnd || null;
-  let generate = true;
-  let nextEnd = end;
-  if (end && end.type === 'after') {
-    const remaining = typeof end.remaining === 'number' ? end.remaining : 1;
-    if (remaining <= 1) generate = false;
-    else nextEnd = { type: 'after', remaining: remaining - 1 };
-  } else if (end && end.type === 'on' && end.date) {
-    // Compare whichever date the next occurrence actually carries (due, else
-    // start). A series with no dates at all can't outlive an "ends on"
-    // condition — stop it rather than recur forever.
-    const cmp = nextDue ?? nextStart;
-    if (!cmp || cmp > end.date) generate = false;
-  }
-
-  if (!generate) return { [task.id]: completedTask };
-  return {
-    [task.id]: completedTask,
-    [nextId]: {
-      ...task,
-      id: nextId,
-      completed: false,
-      checklist: (task.checklist || []).map(c => ({ ...c, completed: false })),
-      // The meeting belonged to THIS occurrence — carrying it forward would
-      // hand the next one a stale join link and a time already in the past.
-      meeting: null,
-      startDate: nextStart,
-      dueDate: nextDue,
-      recurrenceEnd: nextEnd,
-      recurrenceAnchor: anchor,
-      createdAt: now,
-      updatedAt: now,
-    },
-  };
+  // Startup/reset must publish the same canonical shape later reads return;
+  // otherwise harmless repair fields look like a conflicting recovery copy.
+  return normalizeState({ ...seed.state, currentPlanId: seed.firstPlanId }, { now: new Date().toISOString() });
 }
 
 export function reducer(state, action) {
@@ -373,7 +276,8 @@ export function reducer(state, action) {
       const task = state.tasks[id];
       if (!task) return state;            // missing → no-op
       if (task.completed) return state;   // already complete → no duplicate occurrence
-      return { ...state, tasks: { ...state.tasks, ...completeTaskEntries(task, nextId, now) } };
+      const entries = completeTaskEntries(task, nextId, now, state.tasks);
+      return entries ? { ...state, tasks: { ...state.tasks, ...entries } } : state;
     }
     case 'BULK_COMPLETE_TASKS': {
       // entries: [{ id, nextId }] — nextIds are pre-generated per task so the
@@ -384,7 +288,10 @@ export function reducer(state, action) {
       action.payload.entries.forEach(({ id, nextId }) => {
         const task = tasks[id];
         if (!task || task.completed) return;
-        Object.assign(tasks, completeTaskEntries(task, nextId, now));
+        const entries = completeTaskEntries(task, nextId, now, tasks);
+        if (!entries) return;
+        // Canonical IDs may be '__proto__'; preserve them as own data keys.
+        Object.defineProperties(tasks, Object.getOwnPropertyDescriptors(entries));
         changed = true;
       });
       return changed ? { ...state, tasks } : state;
@@ -502,11 +409,14 @@ export function reducer(state, action) {
     }
     case 'IMPORT_PLAN': {
       // payload is already transformed (fresh ids, rewired refs). Merge additively.
-      const { plan, buckets, tasks, members, labels } = action.payload;
+      const { plan, buckets, tasks, members, labels, priorities = [] } = action.payload;
       const newBuckets = { ...state.buckets };
       buckets.forEach(b => { newBuckets[b.id] = b; });
       const newTasks = { ...state.tasks };
-      tasks.forEach(t => { newTasks[t.id] = t; });
+      const newPriorities = { ...state.priorities };
+      priorities.forEach(p => { newPriorities[p.id] = p; });
+      const fallbackPriority = Object.values(newPriorities).sort((a, b) => a.order - b.order)[0]?.id;
+      tasks.forEach(t => { newTasks[t.id] = { ...t, priority: Object.hasOwn(newPriorities, t.priority) ? t.priority : fallbackPriority }; });
       const newMembers = { ...state.members };
       members.forEach(m => { newMembers[m.id] = m; });
       const newLabels = { ...state.labels };
@@ -518,6 +428,7 @@ export function reducer(state, action) {
         tasks: newTasks,
         members: newMembers,
         labels: newLabels,
+        priorities: newPriorities,
         currentPlanId: plan.id,
         currentView: 'board',
       };
@@ -540,6 +451,15 @@ const UI_KEYS = ['currentPlanId', 'currentView', 'filters', 'darkMode', 'sidebar
 function restoreContent(snapshot, current) {
   const merged = { ...snapshot };
   UI_KEYS.forEach(k => { merged[k] = current[k]; });
+  // Keep navigation/filter choices, but an undone create can remove the very
+  // entity a current filter selects. A dangling selection would hide every task
+  // without a remaining control that can identify that deleted entity.
+  for (const [field, slice] of [['priorities', 'priorities'], ['assigneeIds', 'members'], ['labelIds', 'labels']]) {
+    const selected = merged.filters?.[field];
+    if (!Array.isArray(selected)) continue;
+    const valid = selected.filter(id => (field === 'assigneeIds' && id === null) || Object.hasOwn(merged[slice] || {}, id));
+    if (valid.length !== selected.length) merged.filters = { ...merged.filters, [field]: valid };
+  }
   if (merged.currentPlanId && !merged.plans[merged.currentPlanId]) {
     merged.currentPlanId =
       (snapshot.currentPlanId && merged.plans[snapshot.currentPlanId]) ? snapshot.currentPlanId
@@ -576,50 +496,130 @@ export function undoable(baseReducer) {
   };
 }
 
+export function createPlannerRepository(options = {}) {
+  return createWorkspaceRepository({
+    parseWrapper: wrapper => {
+      const state = migrate(wrapper, { now: new Date().toISOString() });
+      return state && validateState(state) ? { version: SCHEMA_VERSION, state } : null;
+    },
+    seedWrapper: () => ({ version: SCHEMA_VERSION, state: seedState() }),
+    ...options,
+  });
+}
+
+const sameValue = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+};
+const sameContent = (a, b) => ['plans', 'buckets', 'tasks', 'members', 'labels', 'priorities'].every(key => sameValue(a[key], b[key]));
+
 export function PlannerProvider({ children }) {
-  const [initialLoad] = useState(load);
-  const [fullState, baseDispatch] = useReducer(
-    undoable(reducer),
-    initialLoad,
-    loaded => ({ past: [], present: loaded.state || seedState(), future: [] })
-  );
+  // Initial render is a non-editable shell. Never prime a legacy storage cache
+  // and subsequently mistake those bytes for a fresh ownership read.
+  const [historyReducer] = useState(() => undoable(reducer));
+  const [fullState, publishState] = useReducer((_previous, computed) => computed, null, () => ({ past: [], present: normalizeState({}), future: [] }));
+  const fullStateRef = useRef(fullState);
   const { present: state, past, future } = fullState;
   const canUndo = past.length > 0;
   const canRedo = future.length > 0;
-  const [saveFailed, setSaveFailed] = useState(initialLoad.problem === 'unavailable');
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [hasWorkspaceSnapshot, setHasWorkspaceSnapshot] = useState(false);
+  const hasWorkspaceSnapshotRef = useRef(false);
   const [ownership, setOwnership] = useState('pending');
-  const [recoveryRaw, setRecoveryRaw] = useState(initialLoad.problem === 'unreadable' ? initialLoad.raw : null);
-  const [unsavedWorkspaces, setUnsavedWorkspaces] = useState([]);
+  const [canReset, setCanReset] = useState(false);
+  const [storageProblem, setStorageProblem] = useState(null);
+  const [pendingPredecessor, setPendingPredecessor] = useState(null);
+  const [recoveryRaw, setRecoveryRaw] = useState(null);
+  const [recoveryCopies, setRecoveryCopies] = useState([]);
+  const memoryCopyIdRef = useRef(0);
+  const dismissedRecoveryIdsRef = useRef(new Set());
+  // Preserve the existing snapshot-only seam for editor/backup consumers.
+  const unsavedWorkspaces = useMemo(() => recoveryCopies.filter(copy => copy.snapshot).map(copy => copy.snapshot), [recoveryCopies]);
   const [draftEpoch, setDraftEpoch] = useState(0);
   const taskDraftsRef = useRef(new Map());
   const releasedDraftsRef = useRef([]);
   const leaseRef = useRef(null);
-  const storageReadableRef = useRef(true);
-  const recoveryRef = useRef(recoveryRaw);
-  const saveRef = useRef(null);
+  const sessionRef = useRef(null);
+  const predecessorRef = useRef(null);
+  const blockedRef = useRef(false);
+  const recoveryRef = useRef(null);
   const latestStateRef = useRef(state);
-  const lastFlushSnapshotRef = useRef(state);
-
+  const acquiredStateRef = useRef(state);
+  const headRevisionRef = useRef(null);
+  const sequenceRef = useRef(0);
+  const dirtyRef = useRef(false);
+  const saveRef = useRef(null);
+  const savingRef = useRef(null);
+  const queuedSaveRef = useRef(false);
+  const checkpointQueueRef = useRef(null);
+  const checkpointRunRef = useRef(null);
+  const checkpointQueuedRef = useRef(false);
+  const checkpointResultRef = useRef({ token: null, sequence: -1 });
+  const failuresRef = useRef({ checkpoint: false, commit: false });
+  const bootstrapRef = useRef(null);
+  const [repository] = useState(() => createPlannerRepository({ onUnavailable: message => {
+    blockedRef.current = true;
+    setStorageProblem(message);
+    setOwnership('unavailable');
+    setSaveFailed(true);
+  } }));
+  const liveWriter = useCallback(() => !!leaseRef.current?.ownsLock && !!sessionRef.current && !blockedRef.current && recoveryRef.current === null, []);
+  const updateSaveFailure = useCallback(() => setSaveFailed(failuresRef.current.checkpoint || failuresRef.current.commit), []);
   const retainUnsaved = useCallback(snapshot => {
-    setUnsavedWorkspaces(previous => previous.includes(snapshot) ? previous : [...previous, snapshot]);
+    const id = `memory:${++memoryCopyIdRef.current}`;
+    setRecoveryCopies(previous => previous.some(copy => copy.snapshot && sameContent(copy.snapshot, snapshot)) ? previous : [...previous, { id, snapshot, durable: false }]);
   }, []);
-
+  const adoptRecoveries = useCallback((rows, currentSnapshot = latestStateRef.current) => {
+    const copies = [];
+    for (const row of rows || []) {
+      if (row.dismissed || dismissedRecoveryIdsRef.current.has(row.id) || row.kind === 'legacy-source') continue;
+      const candidates = [row.wrapper];
+      if (row.raw) {
+        try { const parsed = JSON.parse(row.raw); candidates.push(parsed.wrapper || parsed); } catch {}
+      }
+      let snapshot = null;
+      for (const wrapper of candidates) {
+        const recovered = wrapper && migrate(wrapper, { now: new Date().toISOString() });
+        if (recovered) { snapshot = recovered; break; }
+      }
+      if (snapshot && currentSnapshot && sameContent(snapshot, currentSnapshot)) continue;
+      if (!snapshot && !row.raw) continue;
+      const duplicate = copies.find(copy => snapshot && copy.snapshot ? sameContent(copy.snapshot, snapshot) : !snapshot && !copy.snapshot && copy.raw === row.raw);
+      if (duplicate) duplicate.sourceIds.push(row.id);
+      else copies.push({ id: row.id, sourceIds: [row.id], snapshot, raw: row.raw, durable: true });
+    }
+    setRecoveryCopies(previous => {
+      const memory = previous.filter(copy => !copy.durable && (!currentSnapshot || !sameContent(copy.snapshot, currentSnapshot)) && !copies.some(stored => stored.snapshot && sameContent(stored.snapshot, copy.snapshot)));
+      return [...memory, ...copies];
+    });
+  }, []);
+  const dismissRecoveryCopy = useCallback(async id => {
+    const copy = recoveryCopies.find(value => value.id === id);
+    if (!copy) return true;
+    try {
+      if (copy.durable) {
+        for (const sourceId of copy.sourceIds) {
+          await repository.dismissRecovery(sourceId);
+          dismissedRecoveryIdsRef.current.add(sourceId);
+        }
+      }
+      setRecoveryCopies(previous => previous.filter(value => value.id !== id && !value.sourceIds?.every(sourceId => dismissedRecoveryIdsRef.current.has(sourceId))));
+      return true;
+    } catch { return false; }
+  }, [repository, recoveryCopies]);
   const exposeReleasedConflicts = useCallback((latest, final = false) => {
     releasedDraftsRef.current = releasedDraftsRef.current.filter(candidate => {
-      // If a reader cannot load/validate current storage, it cannot prove the
-      // old focused text is still present. Expose that copy conservatively.
-      if (latest === null || releasedDraftConflicts(candidate, latest)) {
+      if (latest === null || (candidate.whole ? !sameContent(candidate.snapshot, latest) : releasedDraftConflicts(candidate, latest))) {
         retainUnsaved(candidate.snapshot);
         return false;
       }
-      // Matching saved text can still change while a different tab owns the
-      // lock. Keep that candidate until either a conflict is exposed or this
-      // tab acquires ownership and its current load is authoritative.
       return !final;
     });
   }, [retainUnsaved]);
-
   const getWorkspaceSnapshot = useCallback(() => {
+    if (!hasWorkspaceSnapshotRef.current) return null;
     const { snapshot, conflicts } = mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values());
     for (const entry of conflicts) {
       retainUnsaved(recoveryDraftSnapshot(entry));
@@ -627,171 +627,332 @@ export function PlannerProvider({ children }) {
     }
     if (conflicts.length) setDraftEpoch(value => value + 1);
     rememberWorkspace(snapshot);
+    // Imports, undo and focused input can make an earlier copy current without
+    // a cross-tab notification. Do not keep offering that same content again.
+    setRecoveryCopies(previous => {
+      const different = previous.filter(copy => !copy.snapshot || !sameContent(copy.snapshot, snapshot));
+      return different.length === previous.length ? previous : different;
+    });
     return snapshot;
   }, [retainUnsaved]);
-
-  // A queued blur commit is not yet the committed React snapshot. Keep its
-  // overlay until those exact values are observed, so lifecycle saves cannot
-  // fall into the dispatch-before-commit gap.
+  const checkpoint = useCallback(function scheduleCheckpoint() {
+    if (!liveWriter()) return;
+    const session = sessionRef.current;
+    if (checkpointRunRef.current?.token === session.token) { checkpointQueuedRef.current = true; return; }
+    if (checkpointQueueRef.current?.token === session.token) return;
+    const queued = { token: session.token };
+    checkpointQueueRef.current = queued;
+    // Coalesce synchronous input bursts and keep only one checkpoint in flight.
+    // Snapshots use IDB structured cloning, not per-keystroke localStorage JSON.
+    Promise.resolve().then(() => {
+      if (checkpointQueueRef.current !== queued || sessionRef.current?.token !== session.token || !liveWriter()) return;
+      checkpointQueueRef.current = null;
+      const sequence = sequenceRef.current;
+      const run = { token: session.token, sequence };
+      checkpointRunRef.current = run;
+      checkpointQueuedRef.current = false;
+      const wrapper = { version: SCHEMA_VERSION, state: getWorkspaceSnapshot() };
+      const settled = failed => {
+        if (sessionRef.current?.token !== session.token || sequence < checkpointResultRef.current.sequence) return;
+        checkpointResultRef.current = { token: session.token, sequence };
+        failuresRef.current.checkpoint = failed;
+        updateSaveFailure();
+      };
+      return repository.checkpoint({ session, sequence, wrapper }).then(() => settled(false), () => settled(true)).finally(() => {
+        if (checkpointRunRef.current !== run) return;
+        checkpointRunRef.current = null;
+        if (sessionRef.current?.token === session.token && liveWriter() && checkpointQueuedRef.current && sequenceRef.current > sequence) scheduleCheckpoint();
+      });
+    });
+  }, [repository, liveWriter, getWorkspaceSnapshot, updateSaveFailure]);
+  const markMutation = useCallback(() => {
+    sequenceRef.current += 1;
+    dirtyRef.current = true;
+    checkpoint();
+  }, [checkpoint]);
+  const applyAction = useCallback((action, local = false) => {
+    // Compute history and timestamps ONCE, then publish the exact projection.
+    // Lifecycle capture cannot lag a queued import/delete/undo React render.
+    const previous = fullStateRef.current;
+    const next = historyReducer(previous, action);
+    if (next === previous) return false;
+    fullStateRef.current = next;
+    latestStateRef.current = next.present;
+    if (local && next.present !== previous.present) markMutation();
+    publishState(next);
+    return true;
+  }, [historyReducer, markMutation]);
   useEffect(() => {
-    latestStateRef.current = state;
+    // Only acknowledge overlays. Never overwrite a newer imperative projection
+    // with a delayed effect from an older React commit.
     for (const entry of taskDraftsRef.current.values()) {
-      const task = state.tasks[entry.taskId];
-      if (task && Object.entries(entry.values).every(([field, value]) => (task[field] ?? '') === value)) {
-        taskDraftsRef.current.delete(entry.taskId);
-      }
+      const task = latestStateRef.current.tasks[entry.taskId];
+      if (task && Object.entries(entry.values).every(([field, value]) => (task[field] ?? '') === value)) taskDraftsRef.current.delete(entry.taskId);
     }
     getWorkspaceSnapshot();
   }, [state, getWorkspaceSnapshot]);
-
-  const canEdit = ownership === 'writer' && recoveryRaw === null;
-
+  const canEdit = ownership === 'writer' && recoveryRaw === null && storageProblem === null;
   const commitTaskDraft = useCallback(taskId => {
-    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return;
+    if (!liveWriter()) return;
     const entry = taskDraftsRef.current.get(taskId);
     if (!entry || entry.committing) return;
     const current = latestStateRef.current.tasks[taskId];
     if (mergeTextDrafts(latestStateRef.current, [entry]).conflicts.length) { getWorkspaceSnapshot(); return; }
     const lastPending = entry.pendingCommits.at(-1);
-    const fields = Object.fromEntries(Object.entries(entry.values).filter(([field, value]) =>
-      (current[field] ?? '') !== value || (lastPending && field in lastPending && lastPending[field] !== value)));
+    const fields = Object.fromEntries(Object.entries(entry.values).filter(([field, value]) => (current[field] ?? '') !== value || (lastPending && field in lastPending && lastPending[field] !== value)));
     if (!Object.keys(fields).length) { taskDraftsRef.current.delete(taskId); return; }
     entry.committing = true;
     entry.pendingCommits.push({ ...entry.values });
-    baseDispatch({ type: 'UPDATE_TASK', payload: { id: taskId, ...fields } });
-  }, [getWorkspaceSnapshot]);
-
+    applyAction({ type: 'UPDATE_TASK', payload: { id: taskId, ...fields } }, true);
+  }, [applyAction, liveWriter, getWorkspaceSnapshot]);
   const dispatch = useCallback(action => {
-    // Guard the live lease. Undo/import/delete intentionally replace content;
-    // settle the current text edit as one history entry before that action and
-    // invalidate its overlay so it cannot replay over reverted/imported data.
-    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return;
+    if (!liveWriter()) return;
     if (['UNDO', 'REDO', 'IMPORT_STATE', 'DELETE_TASK', 'DELETE_BUCKET', 'DELETE_PLAN'].includes(action.type)) {
       for (const id of taskDraftsRef.current.keys()) commitTaskDraft(id);
       taskDraftsRef.current.clear();
       setDraftEpoch(value => value + 1);
     }
-    baseDispatch(action);
-  }, [commitTaskDraft]);
-
-  const flush = useCallback(() => {
+    applyAction(action, true);
+  }, [applyAction, commitTaskDraft, liveWriter]);
+  const flush = useCallback(function persist() {
     clearTimeout(saveRef.current);
-    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return null;
+    if (!liveWriter() || !dirtyRef.current) return Promise.resolve(null);
+    if (savingRef.current) { queuedSaveRef.current = true; return savingRef.current; }
+    const session = sessionRef.current;
+    const sequence = sequenceRef.current;
     const snapshot = getWorkspaceSnapshot();
-    lastFlushSnapshotRef.current = snapshot;
-    const saved = storageReadableRef.current && save(snapshot);
-    setSaveFailed(!saved);
-    return saved;
-  }, [getWorkspaceSnapshot]);
-
+    queuedSaveRef.current = false;
+    const pending = repository.commit({ session, sequence, expectedHeadRevision: headRevisionRef.current, wrapper: { version: SCHEMA_VERSION, state: snapshot } }).then(result => {
+      if (sessionRef.current?.token !== session.token) return result;
+      headRevisionRef.current = result.revision;
+      dirtyRef.current = sequenceRef.current > sequence;
+      failuresRef.current.commit = false;
+      // A transaction acknowledgement covers only its captured sequence.
+      if (sequence >= checkpointResultRef.current.sequence) {
+        checkpointResultRef.current = { token: session.token, sequence };
+        failuresRef.current.checkpoint = false;
+      }
+      updateSaveFailure();
+      return result;
+    }).catch(error => {
+      if (sessionRef.current?.token === session.token) {
+        failuresRef.current.commit = true;
+        updateSaveFailure();
+        console.error('Planner: failed to save transactional workspace', error);
+      }
+      return null;
+    }).finally(() => {
+      if (savingRef.current !== pending) return;
+      savingRef.current = null;
+      if (sessionRef.current?.token === session.token && liveWriter() && dirtyRef.current && (queuedSaveRef.current || sequenceRef.current > sequence)) saveRef.current = setTimeout(persist, 300);
+    });
+    savingRef.current = pending;
+    return pending;
+  }, [repository, liveWriter, getWorkspaceSnapshot, updateSaveFailure]);
   const stageTaskDraft = useCallback((taskId, field, value) => {
-    if (!leaseRef.current?.ownsLock || recoveryRef.current !== null) return false;
+    if (!liveWriter()) return false;
     if (!stageTextDraft(taskDraftsRef.current, latestStateRef.current, taskId, field, value, new Date().toISOString())) return false;
-    rememberWorkspace(mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values()).snapshot);
+    markMutation();
     clearTimeout(saveRef.current);
     saveRef.current = setTimeout(flush, 300);
     return true;
-  }, [flush]);
+  }, [liveWriter, markMutation, flush]);
 
   useEffect(() => {
+    let epoch = 0;
+    let disposed = false;
+    let bootstrapRun = null;
+    let queuedHint;
+    let released = true;
+    let waitedForOwner = false;
+    const current = expected => !disposed && epoch === expected && !!leaseRef.current?.ownsLock;
+    const applyResult = (result, expected) => {
+      if (!current(expected)) {
+        if (result.status === 'ready') repository.finishSync({ session: result.session, sequence: 0, wrapper: result.wrapper });
+        return;
+      }
+      adoptRecoveries(result.recoveries, result.wrapper?.state);
+      if (!result.wrapper) exposeReleasedConflicts(null);
+      if (result.wrapper) {
+        hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
+        exposeReleasedConflicts(result.wrapper.state, result.status === 'ready');
+        taskDraftsRef.current.clear();
+        setDraftEpoch(value => value + 1);
+        applyAction({ type: 'LOAD_WORKSPACE', payload: result.wrapper.state });
+      }
+      if (result.status === 'ready') {
+        sessionRef.current = result.session;
+        headRevisionRef.current = result.headRevision;
+        acquiredStateRef.current = result.wrapper.state;
+        sequenceRef.current = 0; dirtyRef.current = false;
+        checkpointResultRef.current = { token: result.session.token, sequence: 0 };
+        blockedRef.current = false; recoveryRef.current = null; predecessorRef.current = null;
+        setRecoveryRaw(null); setStorageProblem(null); setPendingPredecessor(null);
+        failuresRef.current = { checkpoint: false, commit: false }; setSaveFailed(false);
+        setOwnership('writer');
+        checkpoint();
+      } else {
+        sessionRef.current = null;
+        predecessorRef.current = result.predecessor || null;
+        setPendingPredecessor(result.predecessor || null);
+        blockedRef.current = true;
+        recoveryRef.current = result.status === 'recovery' ? result.raw ?? null : null;
+        setRecoveryRaw(recoveryRef.current);
+        setStorageProblem(result.reason || 'Browser storage could not be verified. Export your data and reload.');
+        setSaveFailed(result.status === 'unavailable');
+        setOwnership(result.status === 'predecessor-pending' ? 'recovering' : 'unavailable');
+      }
+    };
+    const bootstrap = async hint => {
+      if (hint) queuedHint = hint;
+      if (bootstrapRun?.epoch === epoch || sessionRef.current || !leaseRef.current?.ownsLock || disposed) return;
+      const expected = epoch;
+      const run = { epoch: expected };
+      bootstrapRun = run;
+      const journalHint = queuedHint; queuedHint = null;
+      try {
+        const result = await repository.acquire({ token: createWorkspaceToken(), isCurrent: () => current(expected), journalHint, allowLegacyInitialization: !waitedForOwner });
+        applyResult(result, expected);
+      } catch (error) {
+        if (current(expected)) {
+          exposeReleasedConflicts(null);
+          blockedRef.current = true;
+          setStorageProblem(error.message || 'Browser storage is unavailable. Export your data and reload.');
+          setSaveFailed(true); setOwnership('unavailable');
+        }
+      } finally {
+        if (bootstrapRun === run) bootstrapRun = null;
+        if (queuedHint && current(expected) && !sessionRef.current) void bootstrap();
+      }
+    };
+    bootstrapRef.current = bootstrap;
+    const readerRefresh = async () => {
+      const expected = epoch;
+      try {
+        const loaded = await repository.read();
+        if (disposed || epoch !== expected || leaseRef.current?.ownsLock) return;
+        adoptRecoveries(loaded.recoveries, loaded.wrapper?.state);
+        if (loaded.wrapper) {
+          hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
+          recoveryRef.current = null; setRecoveryRaw(null); setStorageProblem(null); setSaveFailed(false);
+          exposeReleasedConflicts(loaded.wrapper.state);
+          applyAction({ type: 'LOAD_WORKSPACE', payload: loaded.wrapper.state });
+        }
+        if (!loaded.wrapper) exposeReleasedConflicts(null);
+        if (loaded.status === 'recovery') setStorageProblem('Stored workspace records need recovery. Export stored data and reload.');
+      } catch {
+        if (!disposed && epoch === expected && !leaseRef.current?.ownsLock) {
+          exposeReleasedConflicts(null); setSaveFailed(true);
+          setStorageProblem('Browser storage is unavailable. Your current in-memory workspace can still be exported.');
+        }
+      }
+    };
     const acquire = () => {
+      // pageshow and visibilitychange may both fire for the same restoration.
+      if (disposed || !released) return;
+      released = false;
+      ++epoch;
+      sessionRef.current = null; predecessorRef.current = null;
       leaseRef.current?.release();
       setOwnership('pending');
       leaseRef.current = createWorkspaceLease({
-        onStatus: setOwnership,
-        onAcquire: () => {
-          const loaded = load();
-          const latest = loaded.state || seedState();
-          exposeReleasedConflicts(loaded.problem ? null : latest, true);
-          // Never let a cached editor register or replay its old local text
-          // against the freshly loaded owner's workspace.
-          taskDraftsRef.current.clear();
-          setDraftEpoch(value => value + 1);
-          storageReadableRef.current = loaded.problem !== 'unavailable';
-          recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
-          setRecoveryRaw(recoveryRef.current);
-          setSaveFailed(loaded.problem === 'unavailable');
-          if (recoveryRef.current !== null) {
-            // This is the only automatic repair backup write, and acquisition
-            // already holds the exclusive lock. Never replace the original
-            // unreadable value without explicit recovery confirmation.
-            try { localStorage.setItem(STORAGE_KEY + '_backup_unreadable', loaded.raw); } catch {}
-          }
-          latestStateRef.current = latest;
-          baseDispatch({ type: 'LOAD_WORKSPACE', payload: latest });
+        onAcquire: async () => { await Promise.resolve(); setCanReset(true); await bootstrap(); },
+        onStatus: status => {
+          if (status === 'writer') { if (sessionRef.current && !blockedRef.current) setOwnership('writer'); }
+          else { if (status === 'readonly') waitedForOwner = true; setOwnership(status); if (status === 'readonly' || status === 'unsupported' || status === 'unavailable') void readerRefresh(); }
         },
       });
     };
     const release = () => {
-      const saved = flush();
-      const fields = Array.from(taskDraftsRef.current.values(), entry => ({ taskId: entry.taskId, values: { ...entry.values } }));
-      if (saved === false) retainUnsaved(lastFlushSnapshotRef.current);
-      else if (saved === true && fields.length) {
-        // Even a successful release can leave a dirty local editor in BFCache.
-        // Keep its candidate until reacquisition compares the touched fields
-        // with the new owner's saved values, instead of silently dropping it.
-        releasedDraftsRef.current.push({ snapshot: lastFlushSnapshotRef.current, fields });
-      }
+      // A hidden tab may then receive pagehide/unmount. Do not recapture its
+      // finalized journal or restart storage work on the second notification.
+      if (released) return;
+      released = true;
+      clearTimeout(saveRef.current);
+      checkpointQueueRef.current = null;
+      checkpointRunRef.current = null;
+      checkpointQueuedRef.current = false;
+      ++epoch;
+      const session = sessionRef.current;
+      if (session && leaseRef.current?.ownsLock) {
+        const snapshot = getWorkspaceSnapshot();
+        const fields = Array.from(taskDraftsRef.current.values(), entry => ({ taskId: entry.taskId, values: { ...entry.values } }));
+        const whole = !sameContent(snapshot, acquiredStateRef.current);
+        if (fields.length || whole) releasedDraftsRef.current.push({ snapshot, fields, whole });
+        const saved = repository.finishSync({ session, sequence: sequenceRef.current, wrapper: { version: SCHEMA_VERSION, state: snapshot } });
+        // The sync bridge is optional. IDB remains authoritative when the
+        // legacy source already occupies localStorage or storage is denied.
+        if (!saved.ok && !saved.optional) { retainUnsaved(snapshot); setSaveFailed(true); }
+      } else repository.close();
+      sessionRef.current = null;
+      savingRef.current = null;
       taskDraftsRef.current.clear();
       setDraftEpoch(value => value + 1);
       leaseRef.current?.release();
+      setCanReset(false);
       setOwnership('pending');
     };
-    const refreshReader = () => {
-      const loaded = load();
-      storageReadableRef.current = loaded.problem !== 'unavailable';
-      setSaveFailed(loaded.problem === 'unavailable');
-      if (loaded.problem) exposeReleasedConflicts(null);
-      if (loaded.problem === 'unavailable') return; // retain the last recoverable bytes and visible snapshot
-      recoveryRef.current = loaded.problem === 'unreadable' ? loaded.raw : null;
-      setRecoveryRaw(recoveryRef.current);
-      if (loaded.state || loaded.problem === null) {
-        const latest = loaded.state || seedState();
-        exposeReleasedConflicts(latest);
-        baseDispatch({ type: 'LOAD_WORKSPACE', payload: latest });
+    const onPageShow = event => { if (event.persisted) { if (!leaseRef.current?.ownsLock) void readerRefresh(); acquire(); } };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') release();
+      else acquire();
+    };
+    const onStorage = event => {
+      if (event.key?.startsWith(JOURNAL_PREFIX)) {
+        const hint = { key: event.key, raw: event.newValue };
+        queuedHint = hint;
+        if (leaseRef.current?.ownsLock && !sessionRef.current) void bootstrap(hint);
+        else void repository.archiveJournal(hint).then(() => leaseRef.current?.ownsLock ? repository.read().then(value => adoptRecoveries(value.recoveries, getWorkspaceSnapshot())) : readerRefresh()).catch(() => {});
+      } else if (event.key === WORKSPACE_NOTICE) {
+        if (!leaseRef.current?.ownsLock) void readerRefresh();
+      } else if (event.key === LEGACY_WORKSPACE_KEY && event.newValue !== null) {
+        // An old protocol client can no longer replace IDB canonical content.
+        void repository.archiveLegacy(event.newValue).then(() => repository.read()).then(value => adoptRecoveries(value.recoveries, getWorkspaceSnapshot())).catch(() => {});
       }
-    };
-    const onPageShow = (event) => {
-      if (!event.persisted) return;
-      // Storage events may have been deferred or omitted while cached. Read
-      // now so recovery export does not wait for the other writer to close.
-      if (!leaseRef.current?.ownsLock) refreshReader();
-      acquire();
-    };
-    const onStorage = (event) => {
-      if ((event.key !== STORAGE_KEY && event.key !== null) || leaseRef.current?.ownsLock) return;
-      refreshReader();
     };
     acquire();
     window.addEventListener('pagehide', release);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      disposed = true;
       window.removeEventListener('pagehide', release);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      bootstrapRef.current = null;
       release();
     };
-  }, [flush, retainUnsaved, exposeReleasedConflicts]);
-
+  }, [repository, applyAction, checkpoint, getWorkspaceSnapshot, adoptRecoveries, exposeReleasedConflicts, retainUnsaved]);
   useEffect(() => {
     clearTimeout(saveRef.current);
-    if (canEdit) saveRef.current = setTimeout(flush, 300);
+    if (canEdit && dirtyRef.current) saveRef.current = setTimeout(flush, 300);
     return () => clearTimeout(saveRef.current);
   }, [state, canEdit, flush]);
-
-  const resetWorkspace = useCallback(() => {
-    if (!leaseRef.current?.ownsLock || recoveryRef.current === null) return;
-    const latest = seedState();
-    taskDraftsRef.current.clear();
-    releasedDraftsRef.current = [];
-    setDraftEpoch(value => value + 1);
-    recoveryRef.current = null;
-    setRecoveryRaw(null);
-    latestStateRef.current = latest;
-    baseDispatch({ type: 'LOAD_WORKSPACE', payload: latest });
-    setSaveFailed(!save(latest));
-  }, []);
+  const recoverInterruptedWorkspace = useCallback(async () => {
+    if (!leaseRef.current?.ownsLock || !predecessorRef.current) return false;
+    try {
+      await repository.resolveInterrupted({ predecessor: predecessorRef.current });
+      await bootstrapRef.current?.();
+      return true;
+    } catch (error) { setStorageProblem(error.message); return false; }
+  }, [repository]);
+  const exportStoredWorkspace = useCallback(() => repository.exportStored(), [repository]);
+  const resetWorkspace = useCallback(async () => {
+    if (!leaseRef.current?.ownsLock) return false;
+    blockedRef.current = true;
+    sessionRef.current = null;
+    try {
+      const result = await repository.reset();
+      hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
+      taskDraftsRef.current.clear(); setDraftEpoch(value => value + 1);
+      applyAction({ type: 'LOAD_WORKSPACE', payload: result.wrapper.state });
+      recoveryRef.current = null; setRecoveryRaw(null);
+      await bootstrapRef.current?.();
+      return true;
+    } catch (error) { setStorageProblem(error.message); setSaveFailed(true); return false; }
+  }, [repository, applyAction]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', !!state.darkMode);
@@ -828,9 +989,9 @@ export function PlannerProvider({ children }) {
   // One pass over all tasks per tasks-change, instead of O(plans × tasks)
   // filtering per sidebar row per render.
   const statsByPlan = useMemo(() => {
-    const byPlan = {};
+    const byPlan = Object.create(null);
     for (const t of Object.values(state.tasks)) (byPlan[t.planId] ||= []).push(t);
-    const map = {};
+    const map = Object.create(null);
     for (const [pid, ts] of Object.entries(byPlan)) map[pid] = computePlanStats(ts);
     return map;
   }, [state.tasks]);
@@ -842,8 +1003,8 @@ export function PlannerProvider({ children }) {
     [state.priorities]);
 
   const value = useMemo(
-    () => ({ state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
-    [state, dispatch, canUndo, canRedo, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
+    () => ({ state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, recoveryCopies, dismissRecoveryCopy, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
+    [state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, recoveryCopies, dismissRecoveryCopy, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
   );
 
   return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;

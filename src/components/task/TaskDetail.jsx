@@ -13,6 +13,7 @@ import { MeetingSection } from './MeetingSection';
 import { MemberPicker } from '../ui/MemberPicker';
 import { ColorSwatchGroup } from '../ui/ColorSwatchGroup';
 import { downloadBackup } from '../../utils/backup';
+import { nextOccurrence } from '../../utils/recurrence';
 
 function LabelChip({ label, onRemove }) {
   return (
@@ -210,6 +211,7 @@ export function TaskDetail({ taskId, onClose, toast }) {
         ...task,
         id,
         title: `${task.title} (copy)`,
+        recurrenceProcessed: false,
         labelIds: [...(task.labelIds || [])],
         checklist: (task.checklist || []).map(c => ({ ...c, id: generateId() })),
         notesList: task.notesList ? task.notesList.map(n => ({ ...n })) : task.notesList,
@@ -307,8 +309,14 @@ export function TaskDetail({ taskId, onClose, toast }) {
             onClick={() => {
               if (task.completed) { update({ completed: false }); return; }
               // Recurrence-aware complete (handles non-recurring tasks too).
-              dispatch({ type: 'COMPLETE_RECURRING_TASK', payload: { id: task.id, nextId: generateId() } });
-              if (task.recurrence) toast('Recurring task completed — next occurrence created', 'success');
+              const nextId = generateId();
+              const generates = !!nextOccurrence(task);
+              if (generates && Object.hasOwn(tasks, nextId)) {
+                toast('Could not create the next occurrence. Please try again.', 'error');
+                return;
+              }
+              dispatch({ type: 'COMPLETE_RECURRING_TASK', payload: { id: task.id, nextId } });
+              if (task.recurrence) toast(generates ? 'Recurring task completed — next occurrence created' : 'Task completed', 'success');
             }}
             className="mt-1 flex-shrink-0 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
             aria-label={task.completed ? 'Mark task incomplete' : 'Mark task complete'}
@@ -465,7 +473,9 @@ export function TaskDetail({ taskId, onClose, toast }) {
                     </div>
                   )}
                   <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                    Completing this task creates the next occurrence. Edits apply to this occurrence only.
+                    {task.recurrenceProcessed
+                      ? 'This occurrence has already processed its repeat rule. Reopening or editing it will not create another occurrence. Duplicate it to start a fresh occurrence.'
+                      : 'Completing this task creates the next occurrence when its repeat rule allows. Edits apply to this occurrence only.'}
                   </p>
                 </div>
               )}

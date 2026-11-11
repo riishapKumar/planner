@@ -27,7 +27,7 @@ export function makeTask({ id, planId, bucketId, title, priority, order }) {
     description: '', priority,
     startDate: null, dueDate: null,
     assigneeIds: [], labelIds: [], checklist: [], notesList: [],
-    recurrence: null, recurrenceEnd: null,
+    recurrence: null, recurrenceEnd: null, recurrenceProcessed: false,
     meeting: null,
     completed: false, archived: false,
     order, createdAt: now, updatedAt: now,

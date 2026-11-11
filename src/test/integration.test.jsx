@@ -1,15 +1,16 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { renderReady } from './renderReady';
 
-// Each test starts from fresh seed data (localStorage cleared in setup + here).
+// Setup resets canonical IndexedDB; this also clears the legacy import source.
 beforeEach(() => localStorage.clear());
 
 describe('Board — create task', () => {
   it('creates a task in a bucket and it appears on the board', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     const addButtons = screen.getAllByRole('button', { name: /add task/i });
     await user.click(addButtons[0]);
     await user.type(screen.getByPlaceholderText(/task title/i), 'Integration test task{Enter}');
@@ -20,7 +21,7 @@ describe('Board — create task', () => {
 describe('Task detail — edit title', () => {
   it('editing the title updates the card', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: refactor authentication module/i }));
     const titleInput = await screen.findByLabelText('Task title');
     await user.clear(titleInput);
@@ -34,7 +35,7 @@ describe('Task detail — edit title', () => {
 describe('Recurring task — complete generates next occurrence', () => {
   it('completing a weekly task creates a second occurrence', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: implement search indexing/i }));
     // Set Repeat = Weekly via the custom select. The trigger is a button named
     // contextually ("Repeat: Does not repeat"); the choices are listbox options.
@@ -51,7 +52,7 @@ describe('Recurring task — complete generates next occurrence', () => {
 describe('Archive — leaves board, shows in Archived, restores', () => {
   it('archives then restores a task', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: mobile responsive layouts/i }));
     await user.click(screen.getByRole('button', { name: /archive task/i }));
     expect(screen.queryByText('Mobile responsive layouts')).not.toBeInTheDocument();
@@ -68,7 +69,7 @@ describe('Archive — leaves board, shows in Archived, restores', () => {
 describe('Filters — no-match empty state', () => {
   it('shows the empty state and Clear filters restores the board', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     await user.type(screen.getByLabelText('Search tasks'), 'zzzznomatch');
     expect(await screen.findByText(/no tasks match your filters/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /clear filters/i }));
@@ -79,7 +80,7 @@ describe('Filters — no-match empty state', () => {
 describe('Undo / redo — task creation round-trips', () => {
   it('undo removes a created task and redo brings it back', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     const addButtons = screen.getAllByRole('button', { name: /add task/i });
     await user.click(addButtons[0]);
     await user.type(screen.getByPlaceholderText(/task title/i), 'Undoable task{Enter}');

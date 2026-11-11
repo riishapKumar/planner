@@ -1,5 +1,53 @@
 # Phase 0 decisions and follow-ups
 
+## Current correction candidate
+
+The subsequent audit findings now have implementation contracts in PR #19:
+[AUD-COH-01 persistence](phase0-readiness.md#gate-a--aud-coh-01-acknowledged-local-persistence)
+and [AUD-REC-01 recurrence](phase1-recurrence-contract.md). The integrated
+candidate must pass the [entry gates](phase0-readiness.md); its review/merge/main
+verification remains separate from the old audit head's status below. Phase 1's
+shared-workspace decisions are recorded in [its boundary](phase1-shared-workspace.md).
+No backend, shared writes or account membership is delivered by this correction.
+
+## Historical audit status — 2026-11-10
+
+Phase 0 was approved, merged through [PR #17](https://github.com/riishapKumar/planner/pull/17),
+and verified on main `adcdb902`. The [subsequent bug audit](phase0-audit.md)
+records additional confirmed defects, corrections, verification, and remaining
+limits. The pre-merge status in the original ledger below is historical.
+
+**AUD-COH-01, P1, confirmed and open:** at old audit head `eb6deb15`, Chromium
+can grant the workspace writer lock before its localStorage cache reflects the
+previous writer's successful save. Draft [PR #19](https://github.com/riishapKumar/planner/pull/19)
+is blocked from merging; no coherence correction is delivered. The actual local
+wrapper remains `{version, state}`; canonical state and exported backups remain
+schema 5. The corrective choice is an acknowledged canonical-persistence
+handoff or a fail-closed handoff policy, with verification before this issue
+can close. The [audit record](phase0-audit.md#aud-coh-01--storage-cache-coherence)
+preserves the instrumented reproduction, exact failed/flaky CI outcomes, and
+946-unit, Chromium 274 passed/22 skipped and WebKit 248 passed/48 skipped local
+results at tested source `eb6deb15`, without treating them or a successful
+retry as readiness.
+
+UX-02 now has actual emulated-touch evidence: selection works, but its initial
+control was transparent, and the 320px bulk bar extended outside the viewport.
+The audit fixes both, plus tablet management controls. Physical-device
+verification remains outstanding. UX-01's possible banner flash remains
+unconfirmed. DEP-02 is closed following the upstream range correction and fresh
+zero-finding audits; see the [current dependency status](phase0-dependencies.md).
+
+The audit also records an unresolved recurring-task reopening behavior requiring
+a durable occurrence/consumption contract. It is not hidden by passing tests.
+
+## Original decision ledger
+
+Historical context: the ownership reload statements below express the intended
+freshness requirement. AUD-COH-01 establishes that the old Web Lock plus cached
+localStorage read did not guarantee it. The accepted frozen-reader policy stays
+in place. No reliable coherence correction or new persistence architecture is
+delivered within this audit.
+
 This ledger separates accepted product scope from concerns that still need
 reproduction. It does not declare Phase 0 complete. The final integration PR
 requires review and explicit merge approval, followed by verification of the

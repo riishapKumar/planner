@@ -47,13 +47,28 @@ function ScheduleTaskList({ tasks, priorities, onTaskClick }) {
   );
 }
 
+function restoreScheduleFocus(root, trigger, todayButton) {
+  if (!root || root.closest('[inert]')) return;
+  // Editing can archive a task, move its due date or make it stop matching the
+  // current filters. Keep focus in the surviving modal/list when its opener
+  // disappears; an empty month still has the Today navigation control.
+  const target = trigger?.isConnected ? trigger
+    : root.querySelector('[role="dialog"] button:not([disabled])')
+      || root.querySelector('[role="region"] button[aria-label^="Open task:"]')
+      || todayButton;
+  target?.focus();
+}
+
 export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
   const { state, getTasksForPlan, getPriorities, applyFilters } = usePlanner();
   const { currentPlanId } = state;
   const [date, setDate] = useState(new Date());
   const [overflowDate, setOverflowDate] = useState(null);
   const mobile = useMobileAgenda();
+  const scheduleRef = useRef(null);
+  const todayRef = useRef(null);
   const taskTriggerRef = useRef(null);
+  const overflowTriggerRef = useRef(null);
 
   const openTask = (task, trigger) => {
     // Capture before making the Schedule inert: browsers can move focus to the
@@ -65,8 +80,14 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
     if (taskDetailOpen || !taskTriggerRef.current) return;
     const trigger = taskTriggerRef.current;
     taskTriggerRef.current = null;
-    if (trigger.isConnected) trigger.focus();
+    restoreScheduleFocus(scheduleRef.current, trigger, todayRef.current);
   }, [taskDetailOpen]);
+  useEffect(() => {
+    if (overflowDate || taskDetailOpen || !overflowTriggerRef.current) return;
+    const trigger = overflowTriggerRef.current;
+    overflowTriggerRef.current = null;
+    restoreScheduleFocus(scheduleRef.current, trigger, todayRef.current);
+  }, [overflowDate, taskDetailOpen]);
 
   const year = date.getFullYear();
   const month = date.getMonth();
@@ -91,7 +112,7 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
   };
 
   return (
-    <div className="flex flex-col h-full min-w-0" inert={taskDetailOpen ? '' : undefined} aria-hidden={taskDetailOpen || undefined}>
+    <div ref={scheduleRef} className="flex flex-col h-full min-w-0" inert={taskDetailOpen ? '' : undefined} aria-hidden={taskDetailOpen || undefined}>
       <div className="flex items-center flex-wrap gap-x-3 gap-y-2 px-4 md:px-6 py-3 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
         <ViewSwitcher />
         <div className="flex items-center gap-2">
@@ -100,7 +121,7 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
             onChange={value => { setOverflowDate(null); setDate(parseISO(value)); }} />
           <button onClick={() => changeMonth(1)} aria-label="Next month" className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 transition-colors"><ChevronRight size={16} /></button>
         </div>
-        <button onClick={() => { setOverflowDate(null); setDate(new Date()); }} className="px-3 py-1.5 text-xs bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-medium">Today</button>
+        <button ref={todayRef} onClick={() => { setOverflowDate(null); setDate(new Date()); }} className="px-3 py-1.5 text-xs bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-medium">Today</button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto px-4 md:px-6 py-4">
@@ -157,7 +178,7 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
                         );
                       })}
                       {dayTasks.length > 3 && (
-                        <button onClick={() => setOverflowDate(key)}
+                        <button onClick={event => { overflowTriggerRef.current = event.currentTarget; setOverflowDate(key); }}
                           aria-label={`${dayTasks.length - 3} more tasks for ${format(day, 'MMMM d, yyyy')}`}
                           aria-haspopup="dialog"
                           className="text-[10px] text-gray-500 dark:text-gray-400 px-1 py-0.5 rounded hover:bg-gray-50 dark:hover:bg-gray-800 underline underline-offset-2">

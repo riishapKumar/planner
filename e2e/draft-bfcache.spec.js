@@ -1,4 +1,4 @@
-import { test, expect, boot, FIXED_NOW, readDownload } from './fixtures.js';
+import { test, expect, boot, FIXED_NOW, readDownload, readStoredWorkspace } from './fixtures.js';
 import process from 'node:process';
 
 test.use({ channel: process.env.BFCACHE_CHANNEL || 'chromium', launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] } });
@@ -22,9 +22,17 @@ for (const [failedSave, readerUnavailable] of [[false, false], [true, false], [f
 
     await page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }).click();
     if (failedSave) await page.evaluate(() => {
+      const nativeTransaction = IDBDatabase.prototype.transaction;
+      window.__draftOriginalTransaction = nativeTransaction;
+      window.__draftOriginalSetItem = Storage.prototype.setItem;
+      IDBDatabase.prototype.transaction = function(...args) {
+        const transaction = nativeTransaction.apply(this, args);
+        if (args[1] === 'readwrite') queueMicrotask(() => transaction.abort());
+        return transaction;
+      };
       const original = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
-        if (key === 'planner_v1') throw new DOMException('Deliberate focused-draft quota failure', 'QuotaExceededError');
+        if (key.startsWith('planner_final_v1:')) throw new DOMException('Deliberate focused-draft quota failure', 'QuotaExceededError');
         return original.call(this, key, value);
       };
     });
@@ -34,22 +42,26 @@ for (const [failedSave, readerUnavailable] of [[false, false], [true, false], [f
     await input.fill(draft);
     await expect(input).toBeFocused();
     if (readerUnavailable) await page.evaluate(() => {
-      const original = Storage.prototype.getItem;
+      const original = IDBDatabase.prototype.transaction;
       window.__denyDraftReads = true;
-      Storage.prototype.getItem = function(key) {
-        if (key === 'planner_v1' && window.__draftRestored && window.__denyDraftReads) throw new DOMException('Deliberate reader storage denial', 'SecurityError');
-        return original.call(this, key);
+      IDBDatabase.prototype.transaction = function(...args) {
+        if (args[1] === 'readonly' && window.__draftRestored && window.__denyDraftReads) throw new DOMException('Deliberate reader storage denial', 'SecurityError');
+        return original.apply(this, args);
       };
     });
     await page.goto('/draft-away.html');
+    // A failed checkpoint falls back to the acknowledged head automatically;
+    // successful checkpoints still transfer the focused text to the new owner.
     await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
 
     const originalTitle = failedSave ? 'Acceptance task 1' : draft;
+    expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe(originalTitle);
+    if (failedSave) expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].description).toBe('Description 1');
     await waiting.getByRole('button', { name: `Open task: ${originalTitle}`, exact: true }).click();
     await waiting.getByRole('textbox', { name: 'Task title', exact: true }).fill('Newer saved title from tab B');
     await waiting.getByRole('textbox', { name: 'Description', exact: true }).fill('Newer saved description from tab B');
     await waiting.keyboard.press('Escape');
-    await expect.poll(() => waiting.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].description)).toBe('Newer saved description from tab B');
+    await expect.poll(async () => (await readStoredWorkspace(waiting)).state.tasks['task-1'].description).toBe('Newer saved description from tab B');
 
     await page.goBack({ waitUntil: 'commit' });
     const restored = await page.evaluate(() => ({ identity: window.__draftDocumentId, persisted: window.__draftRestored }));
@@ -59,20 +71,21 @@ for (const [failedSave, readerUnavailable] of [[false, false], [true, false], [f
     // Recovery must be reachable while the other tab still owns editing. A
     // waiting reader might never acquire the lock during this session.
     const exporting = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export unsaved workspace 1', exact: true }).click();
+    await page.getByRole('button', { name: 'Export copy 1', exact: true }).click();
     const recovered = JSON.parse(await readDownload(await exporting));
-    expect(recovered.version).toBe(5);
+    expect(recovered.version).toBe(6);
     expect(recovered.state.tasks['task-1'][failedSave ? 'description' : 'title']).toBe(draft);
     await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Another tab');
     if (readerUnavailable) await page.evaluate(() => { window.__denyDraftReads = false; });
-    await waiting.close();
+    if (failedSave) await page.evaluate(() => { IDBDatabase.prototype.transaction = window.__draftOriginalTransaction; Storage.prototype.setItem = window.__draftOriginalSetItem; });
+    await waiting.close({ runBeforeUnload: true });
     await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
     const currentTitle = page.getByRole('textbox', { name: 'Task title', exact: true });
     if (!await currentTitle.isVisible()) await page.getByRole('button', { name: 'Open task: Newer saved title from tab B', exact: true }).click();
     await expect(currentTitle).toHaveValue('Newer saved title from tab B');
     await expect(page.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Newer saved description from tab B');
     await page.keyboard.press('Escape');
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title)).toBe('Newer saved title from tab B');
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].description)).toBe('Newer saved description from tab B');
+    expect((await readStoredWorkspace(page)).state.tasks['task-1'].title).toBe('Newer saved title from tab B');
+    expect((await readStoredWorkspace(page)).state.tasks['task-1'].description).toBe('Newer saved description from tab B');
   });
 }

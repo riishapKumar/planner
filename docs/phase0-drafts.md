@@ -1,5 +1,13 @@
 # Final Phase 0 correction — focused task text
 
+> Historical note — 2026-11-10: this preserves the original focused-text
+> correction and measured passes. Its freshness/no-stale-replay statements were
+> not verified against the Chromium cache/grant race subsequently confirmed at
+> `eb6deb15`. [AUD-COH-01](phase0-audit.md#aud-coh-01--storage-cache-coherence)
+> remains P1 OPEN and blocks merging draft PR #19; no coherence fix is delivered.
+> The actual wrapper stays `{version, state}`, canonical/export schema remains 5,
+> and the tab-memory recovery limits still apply.
+
 Base: `0a2e24e`. The failing real-browser regressions were committed first as
 `35ac9d4c83e9e89a5684376a3848e77e61d1933a` on the final-integration branch.
 At that base, Chromium and WebKit desktop/light each failed title and description

@@ -208,7 +208,7 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
         return;
       }
       suppressClickRef.current = false;
-      onTaskClick(task);
+      onTaskClick(task, e.currentTarget);
     },
   });
 
@@ -303,13 +303,31 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
   );
 }
 
-export function GanttView({ onTaskClick }) {
-  const { state, getBucketsForPlan, getTasksForBucket, applyFilters } = usePlanner();
+export function GanttView({ onTaskClick, taskDetailOpen = false }) {
+  const { state, dispatch, getBucketsForPlan, getTasksForBucket, applyFilters } = usePlanner();
   const { currentPlanId } = state;
   const [zoom, setZoom] = useState('month');
   const [collapsed, setCollapsed] = useState({});
   const [taskColumnCollapsed, setTaskColumnCollapsed] = useState(false);
   const scrollRef = useRef(null);
+  const viewRef = useRef(null);
+  const zoomControlRef = useRef(null);
+  const taskTriggerRef = useRef(null);
+
+  const openTask = (task, trigger) => {
+    taskTriggerRef.current = trigger;
+    onTaskClick(task);
+  };
+  useEffect(() => {
+    if (taskDetailOpen || !taskTriggerRef.current) return;
+    const trigger = taskTriggerRef.current;
+    taskTriggerRef.current = null;
+    if (viewRef.current?.closest('[inert]')) return;
+    const target = trigger?.isConnected ? trigger
+      : scrollRef.current?.querySelector('button[aria-label^="Open task:"]')
+        || scrollRef.current || zoomControlRef.current;
+    target?.focus();
+  }, [taskDetailOpen]);
 
   const zoomConfig = ZOOM_LEVELS.find(z => z.key === zoom);
   const pxPerDay = zoomConfig.pxPerDay;
@@ -317,12 +335,16 @@ export function GanttView({ onTaskClick }) {
   const buckets = useMemo(() => getBucketsForPlan(currentPlanId), [getBucketsForPlan, currentPlanId]);
   // Respect the global search/filters like the board does. Computed once per
   // relevant change instead of three times per bucket per render.
+  const unfilteredByBucket = useMemo(
+    () => Object.fromEntries(buckets.map(b => [b.id, getTasksForBucket(b.id)])),
+    [buckets, getTasksForBucket]);
   const tasksByBucket = useMemo(
-    () => Object.fromEntries(buckets.map(b => [b.id, applyFilters(getTasksForBucket(b.id))])),
-    [buckets, getTasksForBucket, applyFilters]);
+    () => Object.fromEntries(buckets.map(b => [b.id, applyFilters(unfilteredByBucket[b.id])])),
+    [buckets, unfilteredByBucket, applyFilters]);
   const tasksFor = (bucketId) => tasksByBucket[bucketId] || [];
   const allTasks = useMemo(() => Object.values(tasksByBucket).flat(), [tasksByBucket]);
   const hasDated = allTasks.some(t => t.startDate || t.dueDate);
+  const hasUnfilteredDated = Object.values(unfilteredByBucket).some(tasks => tasks.some(t => t.startDate || t.dueDate));
 
   const { minDate, days } = useMemo(() => {
     const range = getTimelineRange(allTasks, zoom);
@@ -331,7 +353,7 @@ export function GanttView({ onTaskClick }) {
   const totalWidth = days.length * pxPerDay;
   const todayLeft = differenceInDays(new Date(), minDate) * pxPerDay;
 
-  const toggleCollapse = (id) => setCollapsed(c => ({ ...c, [id]: !c[id] }));
+  const toggleCollapse = (id) => setCollapsed(c => ({ ...c, [id]: !(Object.hasOwn(c, id) && c[id]) }));
 
   // Scroll to today on mount and whenever the zoom changes.
   // `todayLeft` is deliberately NOT a dependency: it moves whenever filtering
@@ -350,13 +372,13 @@ export function GanttView({ onTaskClick }) {
   if (!currentPlanId) return null;
 
   return (
-    <div className="flex flex-col h-full min-w-0">
+    <div ref={viewRef} className="flex flex-col h-full min-w-0">
       {/* Toolbar */}
       <div className="flex items-center flex-wrap gap-x-3 gap-y-2 px-3 md:px-6 py-3 border-b border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
         <ViewSwitcher />
         <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-0.5">
           {ZOOM_LEVELS.map(z => (
-            <button key={z.key} onClick={() => setZoom(z.key)} aria-pressed={zoom === z.key}
+            <button key={z.key} ref={zoom === z.key ? zoomControlRef : null} onClick={() => setZoom(z.key)} aria-pressed={zoom === z.key}
               className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${zoom === z.key ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-600 dark:text-gray-300'}`}>
               {z.label}
             </button>
@@ -378,8 +400,11 @@ export function GanttView({ onTaskClick }) {
         <div className="flex-1 flex items-center justify-center">
           <EmptyState
             icon={Calendar}
-            title="No scheduled tasks"
-            description="The timeline shows tasks with a start or due date. Add dates to your tasks to see them here."
+            title={hasUnfilteredDated ? 'No matching scheduled tasks' : 'No scheduled tasks'}
+            description={hasUnfilteredDated
+              ? 'Scheduled tasks are hidden by your search or filters. Clear them to see the timeline.'
+              : 'The timeline shows tasks with a start or due date. Add dates to your tasks to see them here.'}
+            action={hasUnfilteredDated ? { label: 'Clear filters', onClick: () => dispatch({ type: 'CLEAR_FILTERS' }) } : undefined}
           />
         </div>
       ) : (
@@ -398,7 +423,7 @@ export function GanttView({ onTaskClick }) {
 
           {buckets.map(bucket => {
             const tasks = tasksFor(bucket.id);
-            const isCollapsed = !!collapsed[bucket.id];
+            const isCollapsed = Object.hasOwn(collapsed, bucket.id) && !!collapsed[bucket.id];
             const gridStyle = { gridTemplateColumns: `var(--task-column-width) ${totalWidth}px` };
             const compactText = taskColumnCollapsed ? 'sr-only md:not-sr-only' : '';
             return (
@@ -423,7 +448,7 @@ export function GanttView({ onTaskClick }) {
                   const priority = state.priorities[task.priority];
                   return (
                     <div key={task.id} className="grid" style={gridStyle} data-gantt-task={task.id}>
-                      <button onClick={() => onTaskClick(task)}
+                      <button onClick={event => openTask(task, event.currentTarget)}
                         aria-label={`Open task: ${task.title}${task.completed ? ', completed' : ''}`} title={task.title}
                         className="sticky left-0 z-20 min-w-0 w-full flex items-center gap-2 px-3 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-r border-gray-100 dark:border-gray-800 transition-colors text-left"
                         style={{ height: ROW_H }}>
@@ -436,7 +461,7 @@ export function GanttView({ onTaskClick }) {
                         <div aria-hidden="true" className="absolute inset-0 pointer-events-none"
                           style={{ backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${pxPerDay - 1}px, rgba(128,128,128,0.12) ${pxPerDay - 1}px, rgba(128,128,128,0.12) ${pxPerDay}px)` }} />
                         <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-blue-500 opacity-60 pointer-events-none" style={{ left: todayLeft }} />
-                        <GanttBar task={task} minDate={minDate} pxPerDay={pxPerDay} onTaskClick={onTaskClick} />
+                        <GanttBar task={task} minDate={minDate} pxPerDay={pxPerDay} onTaskClick={openTask} />
                       </div>
                     </div>
                   );

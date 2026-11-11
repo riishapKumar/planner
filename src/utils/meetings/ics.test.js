@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import process from 'node:process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { buildIcsContent, downloadIcs } from './ics';
 
 const base = { id: 'mtg1', subject: 'Design review', start: '2026-08-12T14:00', durationMinutes: 30 };
@@ -36,6 +40,19 @@ describe('buildIcsContent', () => {
     expect(field(ics, 'DTEND')).toMatch(/^\d{8}T\d{6}Z$/);
   });
 
+  it.each([
+    ['America/Los_Angeles', '2028-02-29T09:00', '20280229T170000Z'],
+    ['America/Los_Angeles', '2028-08-12T14:00', '20280812T210000Z'],
+    ['Asia/Kolkata', '2028-02-29T09:00', '20280229T033000Z'],
+  ])('keeps the actual meeting instant in %s at %s', (zone, start, expected) => {
+    // Separate TZ-scoped processes also exercise non-UTC behavior on UTC CI
+    // without changing the timezone of concurrent tests or the developer shell.
+    const moduleUrl = pathToFileURL(resolve('src/utils/meetings/ics.js')).href;
+    const script = `import { buildIcsContent } from ${JSON.stringify(moduleUrl)}; process.stdout.write(buildIcsContent(${JSON.stringify({ ...base, start })}));`;
+    const calendar = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, TZ: zone }, windowsHide: true });
+    expect(field(calendar, 'DTSTART')).toBe(expected);
+  });
+
   it('separates DTSTART and DTEND by the duration', () => {
     const toMs = (s) => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(9, 11), +s.slice(11, 13), +s.slice(13, 15));
     const ics = buildIcsContent({ ...base, durationMinutes: 45 });
@@ -55,6 +72,14 @@ describe('buildIcsContent', () => {
   it('folds content lines longer than 75 octets', () => {
     const ics = buildIcsContent({ ...base, subject: 'x'.repeat(200) });
     expect(lines(ics).every(l => l.length <= 75)).toBe(true);
+  });
+
+  it('folds by UTF-8 octets without splitting an emoji or changing the subject', () => {
+    const subject = '😀'.repeat(60) + ' — 計画の確認';
+    const ics = buildIcsContent({ ...base, subject });
+    expect(lines(ics).every(line => new TextEncoder().encode(line).length <= 75)).toBe(true);
+    const unfolded = ics.replace(/\r\n[ \t]/g, '');
+    expect(field(unfolded, 'SUMMARY')).toBe(subject);
   });
 
   it('adds LOCATION and URL when a join link exists, omits them otherwise', () => {
@@ -77,6 +102,14 @@ describe('buildIcsContent', () => {
   it('returns null without a usable start', () => {
     expect(buildIcsContent({ subject: 'x' })).toBeNull();
     expect(buildIcsContent({ subject: 'x', start: 'nope' })).toBeNull();
+  });
+
+  it.each([{}, 42, new Date(NaN)])('refuses a non-date start without throwing: %j', start => {
+    expect(buildIcsContent({ ...base, start })).toBeNull();
+  });
+
+  it.each([1e308, Infinity, NaN, 0, -30])('refuses an unusable duration without throwing: %s', durationMinutes => {
+    expect(buildIcsContent({ ...base, durationMinutes })).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { test, expect, boot, openOptions, readDownload } from './fixtures.js';
+import { test, expect, boot, openOptions, readDownload, readStoredWorkspace } from './fixtures.js';
 
 async function openSidebar(page) {
   const menu = page.getByRole('button', { name: 'Open menu', exact: true });
@@ -99,7 +99,7 @@ test('workspace export and replace import retain canonical entities', async ({ p
   const download = await pending;
   const raw = await readDownload(download);
   const exported = JSON.parse(raw);
-  expect(exported.version).toBe(5);
+  expect(exported.version).toBe(6);
   expect(Object.keys(exported.state.tasks)).toHaveLength(5);
   await page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }).click();
   await page.getByRole('textbox', { name: 'Task title', exact: true }).fill('Changed after export');
@@ -109,7 +109,8 @@ test('workspace export and replace import retain canonical entities', async ({ p
   await confirm.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true })).toBeVisible();
   await page.reload();
-  const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')));
+  await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
+  const restored = await readStoredWorkspace(page);
   for (const key of ['plans', 'buckets', 'tasks', 'members', 'labels', 'priorities']) expect(restored.state[key], key).toEqual(exported.state[key]);
 });
 

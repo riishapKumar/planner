@@ -6,6 +6,12 @@ import { useEffect, useRef } from 'react';
 // and closing a drawer requires one Escape per layer.
 const stack = [];
 
+// Workspace-level commands must not mutate the content behind an interactive
+// overlay, including when focus temporarily leaves its DOM subtree.
+export function hasActiveOverlay() {
+  return stack.length > 0;
+}
+
 export function useEscapeClose(active, onClose) {
   const onCloseRef = useRef(onClose);
   // Synced in an effect, not during render — see useOutsideClick. Escape is a

@@ -43,6 +43,9 @@ const arr = (v) => (Array.isArray(v) ? v : []);
 const strArr = (v) => arr(v).filter(x => typeof x === 'string');
 const uniq = (a) => [...new Set(a)];
 const num = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+// JSON map keys are data, including the legacy __proto__ setter name. Define
+// own records without invoking that setter or changing the map's prototype.
+const putRecord = (map, id, value) => Object.defineProperty(map, id, { value, enumerable: true, writable: true, configurable: true });
 
 // 'yyyy-MM-dd' AND a real calendar day — '2026-02-31' matches the pattern but
 // isn't a date, and parseISO would roll it forward silently.
@@ -105,7 +108,7 @@ function identities(slice) {
 
   const keys = Object.keys(slice).sort();
   for (const key of keys) {
-    if (isPlainObject(slice[key])) records[key] = { ...slice[key], id: key };
+    if (isPlainObject(slice[key])) putRecord(records, key, { ...slice[key], id: key });
   }
 
   // Count claimants before aliasing anything, so insertion order can't decide.
@@ -242,28 +245,28 @@ export function normalizeState(state, { now: nowOption } = {}) {
 
   const plans = {};
   for (const [id, p] of Object.entries(planIds.records)) {
-    plans[id] = {
+    putRecord(plans, id, {
       ...p,
       name: str(p.name, 'Untitled plan'),
       color: str(p.color, '#3b82f6'),
       createdAt: timestamp(p.createdAt, now),
       archived: !!p.archived,
-    };
+    });
   }
 
   const members = {};
   for (const [id, m] of Object.entries(memberIds.records)) {
-    members[id] = { ...m, name: str(m.name, 'Unknown member'), email: email(m.email), color: str(m.color, '#9ca3af') };
+    putRecord(members, id, { ...m, name: str(m.name, 'Unknown member'), email: email(m.email), color: str(m.color, '#9ca3af') });
   }
 
   const labels = {};
   for (const [id, l] of Object.entries(labelIds.records)) {
-    labels[id] = { ...l, name: str(l.name, 'Label'), color: str(l.color, '#9ca3af') };
+    putRecord(labels, id, { ...l, name: str(l.name, 'Label'), color: str(l.color, '#9ca3af') });
   }
 
   let priorities = {};
   for (const [id, p] of Object.entries(priorityIds.records)) {
-    priorities[id] = { ...p, name: str(p.name, 'Priority'), color: str(p.color, '#9ca3af'), order: num(p.order, 0) };
+    putRecord(priorities, id, { ...p, name: str(p.name, 'Priority'), color: str(p.color, '#9ca3af'), order: num(p.order, 0) });
   }
   if (Object.keys(priorities).length === 0) priorities = defaultPriorities();
   const fallbackPriorityId = Object.values(priorities).sort((a, b) => a.order - b.order)[0].id;
@@ -304,13 +307,13 @@ export function normalizeState(state, { now: nowOption } = {}) {
   const buckets = {};
   for (const [id, b] of Object.entries(bucketIds.records)) {
     const resolved = resolvePlan(b.planId);
-    buckets[id] = {
+    putRecord(buckets, id, {
       ...b,
       planId: resolved ?? getRecoveryPlanId(),
       name: str(b.name, 'Untitled bucket'),
       color: str(b.color, '#94a3b8'),
       order: num(b.order, 0),
-    };
+    });
   }
 
   let recoveryBucketId = null;
@@ -362,7 +365,7 @@ export function normalizeState(state, { now: nowOption } = {}) {
     const allNotes = [...legacyNotes, ...arr(t.notesList)];
     const { assigneeId: _a, notes: _n, ...rest } = t;
 
-    tasks[id] = {
+    putRecord(tasks, id, {
       ...rest,
       id,
       planId,
@@ -379,13 +382,15 @@ export function normalizeState(state, { now: nowOption } = {}) {
       recurrence: RECURRENCES.includes(t.recurrence) ? t.recurrence ?? null : null,
       recurrenceEnd: normalizeRecurrenceEnd(t.recurrenceEnd),
       recurrenceAnchor: recurrenceAnchor(t.recurrenceAnchor),
+      recurrenceProcessed: typeof t.recurrenceProcessed === 'boolean'
+        ? t.recurrenceProcessed : !!t.completed && ['daily', 'weekly', 'monthly'].includes(t.recurrence),
       meeting: normalizeMeeting(t.meeting, resolveMember, now),
       completed: !!t.completed,
       archived: !!t.archived,
       order: num(t.order, taskIndex),
       createdAt: timestamp(t.createdAt, now),
       updatedAt: timestamp(t.updatedAt, now),
-    };
+    });
     taskIndex += 1;
   }
 

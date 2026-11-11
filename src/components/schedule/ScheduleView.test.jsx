@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import App from '../../App';
+import { renderReady } from '../../test/renderReady';
+import { readStoredWorkspace } from '../../test/workspaceStorage';
 
 const NOW = '2028-02-12T12:00:00';
 const STAMP = '2028-01-01T00:00:00.000Z';
@@ -11,7 +13,7 @@ const makeTask = (id, dueDate, extra = {}) => ({
   id, planId: 'p1', bucketId: 'b1', title: `Scheduled task ${id}`, description: '',
   priority: 'medium', startDate: null, dueDate, assigneeIds: [], labelIds: [],
   checklist: [], notesList: [], recurrence: null, recurrenceEnd: null,
-  recurrenceAnchor: null, meeting: null, completed: false, archived: false,
+  recurrenceAnchor: null, recurrenceProcessed: false, meeting: null, completed: false, archived: false,
   order: 0, createdAt: STAMP, updatedAt: STAMP, ...extra,
 });
 
@@ -48,15 +50,15 @@ describe('Schedule shared month and year picker', () => {
     viewport(false);
     seed();
     const user = userEvent.setup();
-    render(<App />);
-    const originalTasks = JSON.parse(localStorage.getItem('planner_v1')).state.tasks;
+    await renderReady(<App />);
+    const originalTasks = (await readStoredWorkspace()).state.tasks;
     await user.click(screen.getByRole('button', { name: 'Schedule month: February 2028' }));
     await user.click(screen.getByRole('button', { name: '2028. Choose a different year' }));
     await user.click(screen.getByRole('button', { name: '2030', exact: true }));
     await user.click(screen.getByRole('button', { name: 'March 2030', exact: true }));
     expect(screen.getByRole('button', { name: 'Schedule month: March 2030' })).toHaveFocus();
     expect(screen.getByText('No scheduled tasks this month')).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('planner_v1')).state.tasks).toEqual(originalTasks);
+    expect((await readStoredWorkspace()).state.tasks).toEqual(originalTasks);
     await user.click(screen.getByRole('button', { name: 'Today', exact: true }));
     expect(screen.getByRole('button', { name: 'Schedule month: February 2028' })).toBeInTheDocument();
   });
@@ -77,7 +79,7 @@ describe('Schedule desktop calendar overflow', () => {
     viewport(false);
     seed();
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     const calendar = screen.getByRole('region', { name: 'Month calendar' });
     expect(within(calendar).getAllByRole('button', { name: /^Open task:/ })).toHaveLength(3);
@@ -99,10 +101,10 @@ describe('Schedule desktop calendar overflow', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('keeps a full accessible name and title on truncated calendar tasks', () => {
+  it('keeps a full accessible name and title on truncated calendar tasks', async () => {
     viewport(false);
     seed({ tasks: [makeTask('long', '2028-02-29', { title: longTitle })] });
-    render(<App />);
+    await renderReady(<App />);
     expect(screen.getByRole('button', { name: `Open task: ${longTitle}, Medium priority` })).toHaveAttribute('title', longTitle);
   });
 });
@@ -112,7 +114,7 @@ describe('Schedule mobile agenda', () => {
     viewport(true);
     seed();
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     const agenda = screen.getByRole('region', { name: 'Schedule agenda' });
     expect(screen.queryByRole('region', { name: 'Month calendar' })).not.toBeInTheDocument();
     expect(within(agenda).getByRole('heading', { name: 'Tuesday, February 29' })).toBeInTheDocument();
@@ -127,7 +129,7 @@ describe('Schedule mobile agenda', () => {
     viewport(true);
     seed({ search: 'no match' });
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     expect(screen.getByText('No matching scheduled tasks')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Next month' }));
     expect(screen.getByText('No scheduled tasks this month')).toBeInTheDocument();
@@ -136,7 +138,7 @@ describe('Schedule mobile agenda', () => {
     expect(screen.getByText('No matching scheduled tasks')).toBeInTheDocument();
   });
 
-  it('applies the Board filter path and excludes unscheduled and archived tasks', () => {
+  it('applies the Board filter path and excludes unscheduled and archived tasks', async () => {
     viewport(true);
     seed({ tasks: [
       makeTask('complete', '2028-02-29', { completed: true }),
@@ -144,7 +146,7 @@ describe('Schedule mobile agenda', () => {
       makeTask('unscheduled', null, { completed: true }),
       makeTask('archived', '2028-02-29', { completed: true, archived: true }),
     ], filters: { completionStatus: 'completed' } });
-    render(<App />);
+    await renderReady(<App />);
     const agenda = screen.getByRole('region', { name: 'Schedule agenda' });
     expect(within(agenda).getAllByRole('button', { name: /^Open task:/ })).toHaveLength(1);
     expect(within(agenda).getByRole('button', { name: /Scheduled task complete, completed/ })).toBeInTheDocument();
@@ -158,7 +160,7 @@ describe('Schedule mobile agenda', () => {
       makeTask('leap', '2028-02-29'), makeTask('march', '2028-03-01'),
     ] });
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
     expect(screen.getByRole('heading', { name: /^Friday, December 31/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Next month' }));
     expect(screen.getByRole('heading', { name: 'Saturday, January 1' })).toBeInTheDocument();
@@ -173,10 +175,10 @@ describe('Schedule mobile agenda', () => {
     expect(screen.getByText('December 2027')).toBeInTheDocument();
   });
 
-  it('switches presentations on breakpoint changes without duplicating task controls', () => {
+  it('switches presentations on breakpoint changes without duplicating task controls', async () => {
     const resize = viewport(false);
     seed();
-    render(<App />);
+    await renderReady(<App />);
     expect(screen.getByRole('region', { name: 'Month calendar' })).toBeInTheDocument();
     // A real browser emits a MediaQueryList change event rather than relying
     // on CSS hiding duplicated task controls. Invoke that subscribed event.
@@ -188,7 +190,7 @@ describe('Schedule mobile agenda', () => {
   it('has no structural axe violations in the mobile agenda', async () => {
     viewport(true);
     seed();
-    const { container } = render(<App />);
+    const { container } = await renderReady(<App />);
     const results = await axe(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
     expect(results.violations).toEqual([]);
   });

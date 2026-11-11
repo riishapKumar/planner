@@ -4,34 +4,50 @@ How the app persists state, what shape it guarantees, and what happens when that
 shape is violated.
 
 Source of truth: [`src/context/normalize.js`](../src/context/normalize.js) and
-[`src/context/PlannerContext.jsx`](../src/context/PlannerContext.jsx).
+[`src/context/PlannerContext.jsx`](../src/context/PlannerContext.jsx), and
+[`src/utils/workspaceRepository.js`](../src/utils/workspaceRepository.js).
 
 ---
 
 ## Storage wrapper
 
-Everything lives under one `localStorage` key, `planner_v1`:
+**Current canonical schema version: `6`.** Workspace backups still contain only:
 
 ```jsonc
 {
-  "version": 5,       // SCHEMA_VERSION at the time of writing
+  "version": 6,
   "state": { /* the slices below */ }
 }
 ```
 
-`version` is the **schema** version, not the app version. The `planner_v1` key
-name is historical and does not track it.
+The canonical local authority is IndexedDB database `planner-workspaces`, backing
+store version **1**. Its `heads` store holds this wrapper plus an opaque head
+revision, generation and durable writer-session token. `sessions` records the
+handoff fence and active `{sequence,wrapper}` checkpoint; `recoveries` retains
+bounded archived snapshots/original bytes and compact dismissal records.
+The current workspace ID is `local-default`. These protocol records are not task
+fields and do not appear in ordinary workspace/plan exports.
 
-A second key, `planner_v1_backup_unreadable`, holds the raw string of any blob
-that could not be loaded (bad JSON, unknown future version, failed validation).
-Only the writer may attempt that backup write. The original `planner_v1` value
-stays untouched until the user explicitly confirms a reset; the recovery banner
-offers an exact raw-file export even when the backup-key write fails.
+`localStorage.planner_v1` is a **read-only legacy migration source**, not a mirror
+or current head. Initial migration reads it under the exclusive lock and saves
+its exact bytes in the same transaction that creates the canonical head. The
+original key remains intact, including after reset. Older
+`planner_v1_backup_unreadable` bytes remain legacy recovery data.
 
-Two unrelated keys support features rather than data: `planner_reminders`
-(on/off) and `planner_reminded_on` (last daily-summary date).
+`planner_final_v1:<encodedWorkspaceId>:<sessionToken>` is an optional synchronous
+lifecycle bridge. One `final:true` write ends that repository session and makes
+its payload immutable. The successor reads the saved head and durable session
+checkpoint in its acquisition transaction; only a validated bridge with a
+strictly newer sequence can supplement them. Missing/stale localStorage bytes
+do not block automatic recovery from readable acknowledged IndexedDB content.
+Active input checkpoints now use IndexedDB, not per-keystroke localStorage JSON.
+These are protocol metadata changes within backing store version 1; schema-6
+workspace/plan backup fields are unchanged.
 
-**Current schema version: `5`.**
+`planner_workspace_notice_v1` only invalidates readers. Reminder settings use
+`planner_reminders` and `planner_reminded_on`; neither participates in workspace
+ownership. Full protocol, recovery and failure boundaries:
+[Phase 1 persistence contract](phase1-persistence.md).
 
 ---
 
@@ -65,6 +81,11 @@ the key. This matters because every reducer case looks entities up by key: a
 record whose `id` differs renders through `Object.values()` but can never be
 updated or deleted.
 
+JSON keys such as `__proto__` are also data. Normalization and older migrations
+define them as own records rather than invoking inherited object setters.
+Their tasks and references remain recoverable through JSON reload; grouping
+statistics likewise use dictionaries without inherited entries.
+
 ### Plan
 
 ```js
@@ -94,6 +115,7 @@ updated or deleted.
   recurrence:    null | 'daily' | 'weekly' | 'monthly',
   recurrenceEnd: null | { type: 'after', remaining: number } | { type: 'on', date: 'yyyy-MM-dd' },
   recurrenceAnchor?: { start: number|null, due: number|null },  // set once a monthly series advances
+  recurrenceProcessed: boolean,       // this occurrence already evaluated its rule
   meeting: null | Meeting,
   completed: boolean,
   archived:  boolean,
@@ -102,6 +124,14 @@ updated or deleted.
   updatedAt: ISO,
 }
 ```
+
+An occurrence evaluates its recurrence rule once. Completion sets
+`recurrenceProcessed:true` even when its end condition produces no successor.
+Reopening, editing dates/rules or disabling/re-enabling recurrence does not clear
+it; a generated successor starts false. v1–v5 migration conservatively marks a
+completed recurring occurrence processed, without guessing predecessor links.
+Explicit v6 false values remain false, including intentionally duplicated tasks.
+See [the recurrence contract](phase1-recurrence-contract.md).
 
 ### Meeting
 
@@ -189,16 +219,17 @@ throws** — the file-import path passes straight in from `JSON.parse`.
 | 2 | 3 | adds `task.meeting`, defaulting to `null` |
 | 3 | 4 | `task.assigneeId` → `task.assigneeIds[]`; filters renamed to match |
 | 4 | 5 | strips `recovered` from plans and buckets — see below |
+| 5 | 6 | adds `task.recurrenceProcessed`: true for a completed valid recurring task, false otherwise; no inferred series links |
 
 Guarantees:
 
 - **Forward only.** A wrapper whose version exceeds `SCHEMA_VERSION` is rejected
-  and preserved in the backup key rather than being guessed at.
+  and its raw recovery bytes are preserved rather than being guessed at.
 - **Chained.** A v1 backup passes through every stage to the current version.
 - **Malformation-tolerant.** Migration stages run *before* normalization, so they
   never dereference a task value. A `null` task, a primitive, or a `tasks` slice
   that isn't an object is carried through untouched for normalization to drop.
-- **Same path everywhere.** localStorage loads and workspace file imports both go
+- **Same path everywhere.** legacy migration, canonical reads and workspace imports go
   through `migrate()`, so a restored backup gets identical treatment.
 
 ### Why v5 exists, and why it moves no data
@@ -361,6 +392,7 @@ than an intended workflow.
 | `checklist` / `notesList` | non-object entries dropped, remaining entries repaired |
 | `recurrence` | `null` unless `daily` / `weekly` / `monthly` |
 | `recurrenceEnd` | `null` unless a shape the reducer can advance |
+| `recurrenceProcessed` | explicit booleans retained in v6; otherwise conservatively true only for completed valid recurring tasks |
 | `meeting` | `null` if not an object; otherwise repaired. An unusable `start` becomes **`null`** — the subject and attendees are kept, but a date the user never chose is not invented. The UI treats a startless meeting as a draft: it stays editable, and sending or exporting is disabled until a date is picked |
 | `member.email` | `null` unless it is a string containing `@` and no whitespace (a numeric email crashed picker search) |
 | `recurrenceAnchor` | `null` unless `{ start, due }` with integer days in 1–31 (either may be `null`) |
@@ -385,100 +417,160 @@ than an intended workflow.
 Deletions are undoable (Ctrl+Z) but **only within the session** — history is not
 persisted.
 
+Undo/redo preserve current navigation and filters, while dropping member,
+label, or priority selections whose entities disappear in the restored content.
+Valid selections and the explicit Unassigned (`null`) filter remain intact.
+
 Reducer invariant: a no-op **must** return the same state reference, because the
 `undoable` wrapper skips history when `next === present`. All `UPDATE_*` and
 `DELETE_*` cases guard on missing ids for this reason.
 
 ---
 
-## localStorage limitations
+## Per-plan transfer
 
-- **~5 MB per origin**, shared with the backup key. A `QuotaExceededError` is
-  surfaced as a persistent accessible banner with an export of the current
-  in-memory workspace. Edits remain in memory; export them before closing or
-  reloading. Storage denial at startup also leaves the app usable in memory,
-  without blindly writing a seed over data that could not be read.
-- **Synchronous and same-origin.** Writes are debounced (300 ms) and flushed on
-  `pagehide` and unmount only while the tab holds the exclusive workspace lock.
-- **Per-browser, per-origin.** No sync between devices or profiles; clearing site
-  data erases everything. Workspace export/import is the only transport.
-- **Strings only.** Everything round-trips through JSON, so `Date` objects and
-  `undefined` do not survive — dates are stored as strings by design.
-- **Not a security boundary.** Any script on the origin can read it; nothing is
-  encrypted.
+The separate `planner-plan` JSON export contains one plan and arrays of its
+buckets, tasks (including archived tasks), referenced members/labels, and the
+optional `priorities` array. Members include meeting-only attendees as well as
+task assignees. Priority metadata is limited to priorities used by those tasks.
 
-### Single-writer ownership
+Import normalizes the isolated incoming records before merging, then allocates
+fresh entity IDs and rewires bucket, assignee, label, meeting-attendee and
+priority references. Malformed nested fields use the same repairs as workspace
+imports, rather than reaching UI controls with unsafe array/string shapes.
+Unknown task buckets still use the first imported bucket, or a generated
+Imported bucket. Existing destination records are not normalized or replaced.
 
-The current app takes the exclusive Web Lock `planner-workspace-writer-v1` for
-this origin. The first granted tab reloads the latest stored state, clears its
-undo history, and only then enables editing. Tabs waiting for that lock show a
-read-only notice and offer export; workspace controls are inert. Storage events
-can refresh their visible snapshot, but do not grant ownership.
+Older version-1–5 plan files without priority metadata remain accepted: a known
+priority key uses its destination configuration; an unknown key resolves to the
+destination's first configured priority immediately. Duplicate IDs within an
+incoming entity array and non-integer versions are rejected before merging.
+The earlier metadata correction was additive. v6 plan exports additionally carry
+`recurrenceProcessed`; older plan files migrate with the same conservative rule
+as older workspace backups. The canonical v5→v6 migration is explicit.
 
-All workspace writes use this ownership boundary: initial seed/repair saves,
-unreadable-data backup writes, debounced saves, pagehide/unmount flushes, imports,
-and confirmed resets. A waiting tab never flushes its old snapshot. The lock is
-released after the owner flushes on pagehide, so another tab may take over.
-A BFCache-restored page reacquires the lock and reloads before edits resume.
-Failed-release snapshots retained by a suspended tab remain available for
-explicit export after restoration; they are never merged into a newer saved
-workspace automatically.
+## Local persistence and ownership
 
-### Focused task text
+The exclusive Web Lock `planner-workspace-writer-v1` serializes browser UI
+ownership. **Its grant is not edit permission or a freshness proof.** Before
+publishing permission, the owner must transactionally resolve the predecessor's
+saved head/checkpoint and commit a new OPEN writer session in IndexedDB. Its
+native grant allows an ordinary dead session to be recovered automatically;
+localStorage cache freshness and elapsed time do not determine the chosen data.
+Missing/denied Web Locks or IndexedDB fail closed with inert controls.
+Only already loaded memory or actually readable raw data can be exported. If
+IndexedDB cannot open, its saved/recovery bytes may remain unexportable until
+access is restored; no generated example backup substitutes for them. There is
+no localStorage write fallback.
 
-Task-detail title and description input events synchronously stage a tab-local
-text overlay in the provider. The 300 ms save, export, and lifecycle flush merge
-that overlay into canonical task fields, even while the input retains focus.
-The lifecycle path captures the snapshot before writing or releasing ownership;
-it does not depend on a pagehide React dispatch reaching the committed state.
+Before a canonical snapshot has been validated, the app shows a neutral pending
+surface and offers raw recovery only. Generated example data is neither painted
+nor exported as the user's workspace during initialization. Losing permission
+unmounts every workspace overlay, keeping recovery controls visible.
 
-Blur, Enter, drawer close and navigation commit the text as a grouped undoable
-edit. An overlay stays active until its dispatched values are acknowledged by
-the committed state. Undo/redo, import and deletion settle/invalidate pending
-overlays so old text cannot replay over intentionally replaced content. This
-keeps one history entry per completed text edit rather than per typed character.
+A 300 ms save commits the draft-aware canonical snapshot with an expected opaque
+head revision, session token, generation and local mutation sequence. Session or
+revision mismatch rejects the transaction. Request success alone is not a save;
+only transaction completion acknowledges it. Acquired/reader-loaded snapshots
+are not passively autosaved. Writes are scoped to actual owned mutations.
 
-Releasing ownership retains a candidate for a still-dirty focused editor, even
-if its last save succeeded. Reacquisition loads the current workspace and compares
-the candidate's touched fields. Read-only storage refreshes and BFCache restoration
-also compare against the latest saved state, so a conflicting copy is exportable
-while another writer remains open. If that reader load is denied or unreadable,
-the retained editor copy is exposed conservatively without replacing the visible
-canonical snapshot or writing anything. Different newer text wins; the previous draft
-remains available as a separate workspace export. Failed saves and same-tab
-conflicts also retain separate recoverable snapshots. No automatic merge occurs.
-An ownership/load epoch resets cached editor text; losing edit permission closes
-the drawer so its inert surface cannot obscure read-only status/export on phones.
+Input, blur, import, delete and undo actions project synchronously through the
+existing history reducer exactly once, then publish that exact state to React.
+A delayed React effect never replaces a newer projected snapshot. Focused title
+and description stay in a synchronous text overlay; save/export/checkpoint merge
+it into canonical task fields. Blur/Enter/close group history instead of recording
+every character. Import, undo/redo and deletion invalidate superseded overlays.
 
-The failed-save warning and snapshot export are also available inside the task
-editor. These exports and the error-boundary emergency copy include focused
-draft text. Recovery copies are **tab memory only**: they do not survive a real
-reload, tab destruction or browser/process termination unless exported first.
-Normal working-storage reload/navigation uses the synchronously saved canonical
-fields. No draft journal or new persisted field is introduced; schema remains 5.
+Owned mutations schedule asynchronous draft-aware IndexedDB session checkpoints.
+The provider coalesces synchronous input bursts and allows one checkpoint in
+flight, then captures the latest queued snapshot. Transactions validate the live
+session and reject older checkpoint sequences; no per-input localStorage quota
+preflight or whole-workspace JSON serialization is required.
 
-If Web Locks are unsupported or inaccessible (including an unsuitable browsing
-context), the app is read-only with export. It does not substitute a non-atomic
-localStorage ownership flag. Use a browser with Web Locks on localhost or HTTPS
-for editing. Close or reload any older pre-ownership app tabs: Web Locks only
-coordinate clients that participate in the same lock protocol.
+Visibility becoming hidden, `pagehide` or unmount captures the newest projection
+and focused text. Finalization attempts the optional immutable synchronous
+localStorage bridge, then aborts unfinished IDB transactions, closes the database
+and releases the native lock. It starts no new IDB checkpoint/save during release;
+previously committed data remains intact. Repeated lifecycle events finalize only
+once, without waiting for an async callback after freeze. This follows Chrome's
+[lifecycle guidance](https://developer.chrome.com/docs/web-platform/page-lifecycle-api)
+to close database connections and release Web Locks before freezing.
 
-This policy adds no persisted fields or coordination keys. The wrapper remains
-`{ version: 5, state }`; all v1–v5 migrations and exports remain compatible.
-It provides neither collaborative merging nor cross-device sync.
+Under the native lock, one successor transaction selects the canonical head at
+the predecessor's saved sequence, a valid newer IDB checkpoint when present,
+and then only a strictly newer validated final bridge. Equal-sequence content
+cannot replace the saved head. It seals the predecessor and opens the successor
+fence before editing is enabled. Session/revision checks reject stale writes;
+a delayed localStorage cache cannot roll back an acknowledged IDB save.
 
-### Recovery and reset
+A visible tab or BFCache restoration reacquires both native ownership and the
+durable session contract. Old drafts/nontext edits that conflict with the new canonical head are
+exported separately, including when a reader cannot validate current storage.
+The drawer closes on permission loss so it cannot obscure recovery controls on
+phones. No stale editor is automatically replayed over another owner's content.
 
-Unreadable JSON or an unsupported future version does not authorize replacement
-of its original bytes. The owner can export those bytes, then explicitly confirm
-a reset to example data. The general error boundary offers raw stored-data export
-and the current in-memory snapshot including staged task text; its reset independently acquires the
-same exclusive Web Lock, attempts a raw backup before removal, and refuses to
-delete if another writer owns the lock or storage is unavailable.
+### Recovery, migration and reset
 
-Reminder preferences and daily notification stamps tolerate unavailable storage.
-The app retains an in-memory daily stamp to avoid repeating reminders when the
-browser cannot persist the stamp.
+A renderer killed without `pagehide` resumes automatically from its newest
+validated acknowledged IDB checkpoint or saved head after native grant; a final
+journal/manual recovery click is not required. Invalid checkpoint evidence can
+be archived while the readable head is used. Unreadable/future canonical data or
+invalid ownership records still require the explicit export/recovery/reset path;
+no timeout authorizes replacing unreadable content with examples.
+
+Later journal data from an interrupted or unknown session is archived separately,
+never replayed over the current head. A consumed/archived localStorage journal is
+removed only after durable acknowledgement and only if its raw string still
+matches the captured value. The legacy original key is retained.
+
+The "Earlier workspace copies" notice filters content identical to the current
+workspace, groups equivalent copies, and offers export or explicit dismissal.
+Dismissal of durable copies commits compact tombstones before UI removal and
+survives reload; an unexported copy asks for confirmation. Maintenance retains
+up to 10 active recovery rows, 20 compact ended session rows plus the current
+session, and 100 compact dismissal records per workspace. Oldest excess history
+is automatically pruned; archives are not unlimited backups. Emergency copies
+that exist only in a suspended tab are labeled memory-only and need export
+before destruction.
+
+Close/reload all old-protocol Planner tabs before the storage upgrade. A client
+that waited for a native owner and then finds no transactional head refuses
+automatic legacy initialization and asks for that upgrade precondition. Existing
+IDB authority is never replaced from a later legacy key, even when IDB cannot be
+read. A missing IDB head with same-workspace journals also blocks initialization;
+partial site-data deletion is not permission to seed over recovery data.
+
+Malformed or future canonical versions and protocol metadata block edits and
+remain exportable. Reset requires explicit confirmation and the same exclusive
+native lock, including from the error boundary outside the provider. One
+transaction archives the old head and available journal/legacy bytes and creates
+a fresh normalized head; each bootstrap/reset acquisition uses a new token.
+Initial seed data is likewise normalized before persistence, so reload does not
+produce a false changed-content recovery copy. Old tokens cannot resurrect the
+reset generation. No reset deletes `planner_v1` and then accidentally reloads it
+as canonical data.
+
+### Limits
+
+- IndexedDB and the lifecycle journal are local to the browser profile/origin;
+  there is no cross-device sync or collaboration service yet.
+- localStorage capacity is shared with retained legacy bytes. An optional exit
+  bridge quota/denial failure alone does not show a saving alert or force manual
+  recovery while IndexedDB works. Failed IDB checkpoint/save transactions do
+  surface a warning and focused-text-aware export. Input newer than the last
+  acknowledged checkpoint/head can be lost on hide, navigation, close or renderer
+  death if no usable final bridge exists. Unfinished database work is aborted at
+  release, so only active writes acknowledged beforehand can be relied on then.
+- Secure opaque protocol IDs use `crypto.randomUUID` when available or
+  `crypto.getRandomValues` otherwise. Plain-HTTP non-localhost access remains
+  read-only with exports reachable; this is not authentication or a weakened lock.
+- Browser storage can be denied, evicted or explicitly cleared. There is no
+  unconditional crash/power-loss guarantee; strict transaction durability is a
+  browser hint, not a hardware guarantee. Physical-device testing is separate
+  from emulated browser coverage.
+- Neither storage nor Web Locks is an authorization or encryption boundary. Any
+  same-origin script can access it. Future membership/authentication must be
+  enforced by a server.
 
 ---
 
@@ -491,7 +583,7 @@ If this ever grows a backend, the id-keyed slices map to resources roughly:
 | `plans` | `/plans` | |
 | `buckets` | `/plans/:id/buckets` | `order` becomes a server-side position |
 | `tasks` | `/tasks` | the aggregate root for checklist, notes and meeting |
-| `members` | `/members` | becomes a real user/identity record; `email` the natural key |
+| `members` | `/workspaces/:id/contacts` | immutable contact IDs; mutable email is contact information, not an authenticated principal or authorization key |
 | `labels` | `/labels` | workspace-scoped |
 | `priorities` | `/priorities` | workspace-scoped configuration |
 
@@ -499,6 +591,9 @@ Client-only, would **not** map to API resources: `filters`, `currentPlanId`,
 `currentView`, `darkMode`, `sidebarCollapsed`, and undo/redo history — all UI
 state belonging to a session, not to the workspace.
 
-Two things to expect at that point: ids become server-generated (the
-key-is-identity rule holds, but the client stops minting them), and
-`updatedAt` becomes a concurrency token rather than a display value.
+Workspace requests must use explicit immutable workspace/principal IDs and an
+opaque revision/ETag for concurrency. `updatedAt` remains display data. A contact
+may link to an authenticated principal only through an explicit authorized
+identity link; matching email does not grant membership or task permissions.
+Offline entity-ID allocation is an API contract decision; identity remains
+stable across transports. The Phase 1 ADR defines tenancy and authentication.

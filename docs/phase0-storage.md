@@ -1,5 +1,12 @@
 # Phase 0D — local ownership and recovery
 
+> Historical note — 2026-11-10: this original increment's behavior and counts are
+> retained as evidence. The latest-state reload claims and passing tests did not
+> cover the Chromium cache/grant race subsequently confirmed at `eb6deb15`.
+> [AUD-COH-01](phase0-audit.md#aud-coh-01--storage-cache-coherence) remains P1
+> OPEN and blocks merging draft PR #19; no coherence fix is delivered. The actual
+> wrapper stays `{version, state}` and canonical/export schema remains 5.
+
 Starting point: `fe8e241` (contrast corrections plus refreshed agent context).
 Implementation branch: `work/phase0-storage`, to be integrated after the Schedule
 and Gantt changes. No canonical persisted-format change: schema remains **5**.

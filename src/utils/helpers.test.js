@@ -38,7 +38,7 @@ describe('makeTask', () => {
     expect(Object.keys(t).sort()).toEqual([
       'archived', 'assigneeIds', 'bucketId', 'checklist', 'completed', 'createdAt',
       'description', 'dueDate', 'id', 'labelIds', 'meeting', 'notesList', 'order', 'planId',
-      'priority', 'recurrence', 'recurrenceEnd', 'startDate', 'title', 'updatedAt',
+      'priority', 'recurrence', 'recurrenceEnd', 'recurrenceProcessed', 'startDate', 'title', 'updatedAt',
     ].sort());
     expect(t.completed).toBe(false);
     expect(t.archived).toBe(false);

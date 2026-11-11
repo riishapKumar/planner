@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useId } from 'react';
 import { Clock } from 'lucide-react';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
@@ -12,12 +12,22 @@ import { useEscapeClose } from '../../hooks/useEscapeClose';
 // display is 12h.
 const STEP_MINUTES = 15;
 
-export function TimePicker({ value, onChange, ariaLabel = 'Time', className = '' }) {
+export function TimePicker({ value, onChange, ariaLabel = 'Time', className = '', disabled = false }) {
   const [open, setOpen] = useState(false);
+  const [activeValue, setActiveValue] = useState(value || '09:00');
   const listRef = useRef(null);
-  const ref = useOutsideClick(() => setOpen(false), open);
+  const triggerRef = useRef(null);
+  const triggerPointerRef = useRef(false);
+  const scrollRequestedRef = useRef(false);
+  const listId = useId();
+  const close = (restoreFocus = false) => {
+    triggerPointerRef.current = false;
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
+  };
+  const ref = useOutsideClick(() => close(), open);
   // Shared Escape stack: closes this popover only, leaving the drawer open.
-  useEscapeClose(open, () => setOpen(false));
+  useEscapeClose(open, () => close(true));
 
   const options = useMemo(() => {
     const out = [];
@@ -28,16 +38,40 @@ export function TimePicker({ value, onChange, ariaLabel = 'Time', className = ''
     }
     return out;
   }, []);
+  const displayedOptions = value && !options.includes(value) ? [value, ...options] : options;
+  const activeIndex = Math.max(0, displayedOptions.indexOf(activeValue));
+  const optionId = index => `${listId}-option-${index}`;
+  const openList = () => {
+    if (disabled) return;
+    triggerPointerRef.current = false;
+    scrollRequestedRef.current = true;
+    setActiveValue(value || '09:00');
+    setOpen(true);
+  };
+  const commit = selected => { onChange(selected); close(true); };
+  const onListKeyDown = event => {
+    const step = { ArrowDown: activeIndex + 1, ArrowUp: activeIndex - 1, Home: 0, End: displayedOptions.length - 1 }[event.key];
+    if (typeof step === 'number') {
+      event.preventDefault();
+      scrollRequestedRef.current = true;
+      setActiveValue(displayedOptions[Math.min(Math.max(0, step), displayedOptions.length - 1)]);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      commit(displayedOptions[activeIndex]);
+    }
+  };
+  useEffect(() => { if (open) listRef.current?.focus(); }, [open]);
 
   // Scroll the current time into view when opening, so 3pm doesn't require
   // scrolling from midnight.
   useEffect(() => {
-    if (!open || !listRef.current) return;
-    const active = listRef.current.querySelector('[data-active="true"]');
+    if (!open || !listRef.current || !scrollRequestedRef.current) return;
+    scrollRequestedRef.current = false;
+    const active = listRef.current.querySelector('[data-highlighted="true"]');
     // Optional-call: scrollIntoView is absent in jsdom and older embedded
     // webviews, and a missing scroll must never take the picker down with it.
-    active?.scrollIntoView?.({ block: 'center' });
-  }, [open]);
+    active?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeValue]);
 
   return (
     <div
@@ -45,11 +79,32 @@ export function TimePicker({ value, onChange, ariaLabel = 'Time', className = ''
       ref={ref}
     >
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen(o => !o)}
+        disabled={disabled}
+        onPointerDown={() => {
+          triggerPointerRef.current = open;
+          // WebKit does not consistently focus buttons on a pointer click.
+          // Give blur a concrete destination before the click toggles closed.
+          if (open) triggerRef.current?.focus();
+        }}
+        onPointerCancel={() => { triggerPointerRef.current = false; }}
+        onClick={() => {
+          triggerPointerRef.current = false;
+          if (open) close(true);
+          else openList();
+        }}
+        onKeyDown={event => {
+          if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+            event.preventDefault();
+            openList();
+          }
+        }}
         aria-label={ariaLabel}
+        aria-haspopup="listbox"
         aria-expanded={open}
-        className={`w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 transition-all text-left
+        aria-controls={open ? listId : undefined}
+        className={`w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 transition-all text-left disabled:opacity-50 disabled:cursor-not-allowed
           ${open
             ? 'border-blue-400 ring-2 ring-blue-500/20 dark:border-blue-500'
             : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
@@ -62,17 +117,22 @@ export function TimePicker({ value, onChange, ariaLabel = 'Time', className = ''
       {open && (
         <div
           ref={listRef}
+          id={listId}
           role="listbox"
+          tabIndex={-1}
           aria-label={ariaLabel}
-          className="absolute top-full left-0 mt-1.5 z-50 bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 p-1.5 w-36 max-h-60 overflow-y-auto animate-fade-in"
+          aria-activedescendant={optionId(activeIndex)}
+          onKeyDown={onListKeyDown}
+          onBlur={event => {
+            if (event.relatedTarget === triggerRef.current && triggerPointerRef.current) return;
+            if (!event.currentTarget.contains(event.relatedTarget)) close();
+          }}
+          className="absolute top-full left-0 mt-1.5 z-50 bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 p-1.5 w-36 max-h-60 overflow-y-auto animate-fade-in focus:outline-none"
         >
           {/* A time that isn't on the 15-minute grid (imported data) still shows
               up rather than silently vanishing from the list. */}
-          {value && !options.includes(value) && (
-            <Option time={value} active onSelect={v => { onChange(v); setOpen(false); }} />
-          )}
-          {options.map(t => (
-            <Option key={t} time={t} active={t === value} onSelect={v => { onChange(v); setOpen(false); }} />
+          {displayedOptions.map((t, index) => (
+            <Option key={t} id={optionId(index)} time={t} active={t === value} highlighted={index === activeIndex} onSelect={commit} onActivate={() => { scrollRequestedRef.current = false; setActiveValue(t); }} />
           ))}
         </div>
       )}
@@ -80,17 +140,21 @@ export function TimePicker({ value, onChange, ariaLabel = 'Time', className = ''
   );
 }
 
-function Option({ time, active, onSelect }) {
+function Option({ id, time, active, highlighted, onSelect, onActivate }) {
   return (
     <button
       type="button"
+      id={id}
       role="option"
+      tabIndex={-1}
       aria-selected={active}
       data-active={active ? 'true' : 'false'}
+      data-highlighted={highlighted ? 'true' : 'false'}
       onClick={() => onSelect(time)}
+      onMouseEnter={onActivate}
       className={`w-full text-left px-2.5 py-1.5 text-sm rounded-lg transition-colors ${active
         ? 'bg-blue-600 text-white font-medium'
-        : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+        : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'} ${highlighted ? 'ring-2 ring-inset ring-gray-900 dark:ring-gray-100' : ''}`}
     >
       {to12h(time)}
     </button>

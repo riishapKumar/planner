@@ -91,7 +91,7 @@ export function MembersPanel({ open, onClose, toast }) {
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-all">
+              <div className="flex items-center gap-0.5 opacity-100 sm:[@media(hover:hover)]:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-all">
                 <button onClick={() => startEdit(m)} aria-label={`Edit ${m.name}`}
                   className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors">
                   <Edit3 size={14} />
