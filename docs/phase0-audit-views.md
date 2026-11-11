@@ -1,5 +1,9 @@
 # Schedule and Gantt audit — November 10, 2026
 
+> Historical audit scope: the results below describe the named audit source
+> and schema-5 provider. The schema-6 transactional correction and current
+> [entry gates](phase0-readiness.md) supersede its persistence/readiness status.
+
 Baseline: `adcdb902cd3c945623af21e680b15c910b2b29ab`, in the isolated
 `planner-audit-views` worktree. The initial browser reproductions were committed
 as `2fdffcc` before the corresponding fixes. Browser contexts used deterministic

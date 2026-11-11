@@ -70,7 +70,7 @@ The session-selected correction adds `recurrenceProcessed`, a durable boolean,
 to canonical task schema **6**. It records whether the current occurrence has
 already consumed its recurrence action; it is not inferred from title/date.
 
-- [ ] First completion consumes the occurrence and sets the marker, including
+- [ ] First completion with active recurrence consumes the occurrence and sets the marker, including
   when an end condition prevents a successor. Repeated completion cannot create
   another successor for that occurrence.
 - [ ] Manually reopening an occurrence does not reset the marker or restart

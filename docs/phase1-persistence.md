@@ -132,7 +132,7 @@ Missing IDB head plus same-workspace journals also blocks bootstrap; partial
 site-data deletion is not a clean empty workspace.
 
 Malformed/future canonical versions or protocol metadata, denied/blocked IDB,
-version changes and unavailable coordination disable writes and preserve export.
+version changes and unavailable coordination disable writes. Export covers already loaded memory and actually readable raw data; inaccessible IndexedDB bytes cannot be exported until access returns. No example-data backup substitutes for a missing snapshot.
 No production IndexedDB polyfill or localStorage canonical fallback exists.
 Checkpoint attempts while visible expose localStorage quota/denial early; retained
 legacy bytes share that capacity. A completed save acknowledges only its captured

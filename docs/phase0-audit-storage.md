@@ -1,5 +1,9 @@
 # Phase 0 data-safety audit — 2026-11-10
 
+> Historical audit scope: the results below describe the named audit source
+> and schema-5 provider. The schema-6 transactional correction and current
+> [entry gates](phase0-readiness.md) supersede its persistence/readiness status.
+
 Base: `adcdb902cd3c945623af21e680b15c910b2b29ab`, isolated
 `planner-audit-storage` worktree. The original checkout, its running 5173 server,
 all other worktrees and untracked edits were preserved. No dependency or global

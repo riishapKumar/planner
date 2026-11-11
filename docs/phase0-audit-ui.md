@@ -1,5 +1,9 @@
 # Phase 0 UI audit — 10 November 2026
 
+> Historical audit scope: the results below describe the named audit source
+> and schema-5 provider. The schema-6 transactional correction and current
+> [entry gates](phase0-readiness.md) supersede its persistence/readiness status.
+
 This audit started from main `adcdb902cd3c945623af21e680b15c910b2b29ab` in
 an isolated worktree. It covers Board selection and bulk actions, navigation,
 header menus, My Tasks, management panels, and keyboard overlay behavior. It is

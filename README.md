@@ -65,7 +65,7 @@ Deploy over trusted HTTPS; localhost supports development. Plain-HTTP LAN phone
 access is not a secure context and remains read-only without working Web Locks.
 The [secure-context guide](docs/secure-context.md) explains trusted-HTTPS and
 physical-device checks. Missing/denied coordination or transactional storage
-fails closed with recovery/export; it never silently falls back to a stale save.
+fails closed; available memory or readable raw data can still be exported. An inaccessible database may require restored access before its bytes can be exported. The app never substitutes examples or silently falls back to a stale save.
 
 This remains one browser profile/origin's local data. Clearing site data removes
 it; unsaved memory cannot survive tab/process destruction. Successful journals

@@ -450,9 +450,11 @@ The exclusive Web Lock `planner-workspace-writer-v1` serializes browser UI
 ownership. **Its grant is not edit permission or a freshness proof.** Before
 publishing permission, the owner must commit a new OPEN writer session in the
 canonical IndexedDB transaction. It cannot do so while the previous session is
-unconfirmed. Missing/denied Web Locks or IndexedDB fail closed with inert controls
-and accessible raw recovery exports (plus any already loaded in-memory copy); there is no localStorage write
-fallback.
+unconfirmed. Missing/denied Web Locks or IndexedDB fail closed with inert controls.
+Only already loaded memory or actually readable raw data can be exported. If
+IndexedDB cannot open, its saved/recovery bytes may remain unexportable until
+access is restored; no generated example backup substitutes for them. There is
+no localStorage write fallback.
 
 Before a canonical snapshot has been validated, the app shows a neutral pending
 surface and offers raw recovery only. Generated example data is neither painted
