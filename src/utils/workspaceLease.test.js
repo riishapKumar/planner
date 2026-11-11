@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createWorkspaceLease, resetStoredWorkspace, WORKSPACE_LOCK } from './workspaceLease';
 import { createTestLocks } from '../test/locks';
+import { createPlannerRepository, SCHEMA_VERSION } from '../context/PlannerContext';
 
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
@@ -71,8 +72,29 @@ describe('exclusive workspace lease', () => {
     writer.release();
     await settle();
     expect((await resetStoredWorkspace(locks)).ok).toBe(true);
-    expect(localStorage.getItem('planner_v1')).toBeNull();
-    expect(localStorage.getItem('planner_v1_backup_unreadable')).toBe(raw);
+    expect(localStorage.getItem('planner_v1')).toBe(raw);
+    const repository = createPlannerRepository();
+    expect((await repository.read()).wrapper.version).toBe(SCHEMA_VERSION);
+    expect((await repository.exportStored()).recoveries.some(copy => copy.raw === raw)).toBe(true);
+    await repository.close();
+  });
+
+  it('releases a native lock when cancelled during asynchronous acquisition', async () => {
+    const locks = createTestLocks(); let finish;
+    const status = vi.fn();
+    const first = createWorkspaceLease({ locks, onAcquire: () => new Promise(resolve => { finish = resolve; }), onStatus: status });
+    first.release(); finish(); await settle();
+    expect(status).not.toHaveBeenCalledWith('writer');
+    const next = createWorkspaceLease({ locks, onAcquire: vi.fn(), onStatus: vi.fn() });
+    await settle(); expect(next.ownsLock).toBe(true); next.release();
+  });
+
+  it('rejects asynchronous acquisition without publishing writer or stranding ownership', async () => {
+    const locks = createTestLocks(); const status = vi.fn();
+    const first = createWorkspaceLease({ locks, onAcquire: async () => { throw new Error('storage denied'); }, onStatus: status });
+    await settle(); expect(first.ownsLock).toBe(false); expect(status).toHaveBeenCalledWith('unavailable');
+    const next = createWorkspaceLease({ locks, onAcquire: vi.fn(), onStatus: vi.fn() });
+    await settle(); expect(next.ownsLock).toBe(true); next.release();
   });
 
   it('returns usable recovery errors when storage or coordination is unavailable', async () => {

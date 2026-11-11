@@ -1,7 +1,7 @@
 import React from 'react';
 import { downloadBackup, downloadRawBackup } from '../utils/backup';
 import { readSetting, lastWorkspace } from '../utils/storage';
-import { SCHEMA_VERSION } from '../context/PlannerContext';
+import { SCHEMA_VERSION, createPlannerRepository } from '../context/PlannerContext';
 import { resetStoredWorkspace } from '../utils/workspaceLease';
 
 export class ErrorBoundary extends React.Component {
@@ -39,6 +39,21 @@ export class ErrorBoundary extends React.Component {
             {lastWorkspace() && (
               <button onClick={() => downloadBackup(lastWorkspace(), SCHEMA_VERSION)} className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl">Export last in-memory workspace</button>
             )}
+            <button onClick={async () => {
+              const repository = createPlannerRepository();
+              try {
+                const value = await repository.read();
+                if (value.wrapper) downloadBackup(value.wrapper.state, value.wrapper.version);
+                else this.setState({ resetMessage: 'Canonical data could not be read. Export stored recovery data instead.' });
+              } catch { this.setState({ resetMessage: 'Transactional storage is unavailable. Your last in-memory export remains available.' }); }
+              finally { await repository.close(); }
+            }} className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl">Export saved workspace</button>
+            <button onClick={async () => {
+              const repository = createPlannerRepository();
+              try { downloadRawBackup(JSON.stringify(await repository.exportStored(), null, 2)); }
+              catch { this.setState({ resetMessage: 'Transactional storage is unavailable. Export last in-memory or legacy raw data.' }); }
+              finally { await repository.close(); }
+            }} className="w-full py-2.5 px-4 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm font-medium rounded-xl border border-gray-200 dark:border-gray-700">Export stored recovery data</button>
             <button
               onClick={() => window.location.reload()}
               className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl transition-colors"
@@ -53,7 +68,7 @@ export class ErrorBoundary extends React.Component {
               }}
               className="w-full py-2.5 px-4 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-sm font-medium rounded-xl border border-gray-200 dark:border-gray-700"
             >
-              Export raw stored data
+              Export legacy raw data
             </button>
             <button
               onClick={() => this.setState({ confirmReset: true })}
@@ -63,7 +78,7 @@ export class ErrorBoundary extends React.Component {
             </button>
             {this.state.confirmReset && (
               <div role="alert" className="text-sm text-gray-700 dark:text-gray-200 border border-red-300 dark:border-red-700 rounded-xl p-3">
-                <p>Reset permanently removes this workspace. Export raw stored data first. Continue?</p>
+                <p>Reset replaces the current workspace and preserves stored recovery copies. Export your saved or raw recovery data first. Continue?</p>
                 <button onClick={async () => {
                   const result = await resetStoredWorkspace();
                   if (result.ok) window.location.reload();

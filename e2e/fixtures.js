@@ -110,3 +110,21 @@ export const test = base.extend({
 });
 
 export { expect };
+// Canonical reader used by browser assertions. Completion, rather than request
+// success or a localStorage mirror, establishes the observed stored snapshot.
+export async function readStoredWorkspace(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('planner-workspaces', 1);
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onerror = () => reject(request.error?.message || 'Could not open canonical storage');
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('heads', 'readonly');
+      const get = tx.objectStore('heads').get('local-default');
+      let wrapper = null;
+      get.onsuccess = () => { wrapper = get.result?.wrapper || null; };
+      tx.oncomplete = () => { db.close(); resolve(wrapper); };
+      tx.onabort = () => { db.close(); reject(tx.error?.message || 'Could not read canonical storage'); };
+    };
+  }));
+}

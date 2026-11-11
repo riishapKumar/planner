@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 
 function AppInner() {
-  const { state, dispatch, getBucketsForPlan, saveFailed, canEdit, ownership, recoveryRaw, unsavedWorkspaces, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
+  const { state, dispatch, getBucketsForPlan, saveFailed, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
   const { currentView, currentPlanId } = state;
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -42,6 +42,7 @@ function AppInner() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [remindersOn, setRemindersOn] = useState(() => readSetting('planner_reminders') === '1');
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [recoverConfirmOpen, setRecoverConfirmOpen] = useState(false);
   const { toasts, addToast, removeToast } = useToast();
 
   // A full-width inert drawer still paints over the read-only notice/export on
@@ -279,8 +280,19 @@ function AppInner() {
     <div className="flex flex-col h-screen bg-gray-50 dark:bg-gray-950 overflow-hidden">
       {!canEdit && ownership !== 'writer' && (
         <div role="status" aria-label="Read-only workspace" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 p-3 text-sm">
-          <p>{ownership === 'pending' ? 'Checking workspace ownership. Editing is unavailable until this tab has the workspace lock.' : ownership === 'readonly' ? 'Read-only workspace. Another tab is editing. This tab will load the latest saved workspace when editing becomes available.' : 'Read-only workspace. Safe browser coordination is unavailable. Use a browser with Web Locks on localhost or HTTPS to edit.'}</p>
+          <p>{ownership === 'pending' ? 'Checking workspace ownership and saved data. Editing is unavailable until both are verified.' : ownership === 'readonly' ? 'Read-only workspace. Another tab is editing. This tab will load the latest saved workspace when editing becomes available.' : ownership === 'recovering' ? 'Read-only workspace. The previous tab has not confirmed its final edits.' : storageProblem ? 'Read-only workspace. Saved data could not be verified.' : 'Read-only workspace. Safe browser coordination is unavailable. Use a browser with Web Locks on localhost or HTTPS to edit.'}</p>
           <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="mt-2 underline font-semibold">Export workspace backup</button>
+        </div>
+      )}
+      {storageProblem && (
+        <div role="alert" aria-label="Workspace storage needs attention" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 p-3 text-sm">
+          <p>{storageProblem}</p>
+          <div className="flex flex-wrap gap-4 mt-2">
+            <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold">Export in-memory workspace</button>
+            <button onClick={async () => { try { downloadRawBackup(JSON.stringify(await exportStoredWorkspace(), null, 2)); } catch { toast('Stored data is unavailable. Your in-memory export remains available.', 'error'); } }} className="underline font-semibold">Export stored recovery data</button>
+            {pendingPredecessor && <button onClick={() => setRecoverConfirmOpen(true)} disabled={!canReset} className="underline font-semibold disabled:opacity-50">Recover last saved workspace</button>}
+            {!pendingPredecessor && recoveryRaw === null && canReset && <button onClick={() => setResetConfirmOpen(true)} className="underline font-semibold">Reset workspace</button>}
+          </div>
         </div>
       )}
       {recoveryRaw !== null && (
@@ -288,7 +300,7 @@ function AppInner() {
           <p>The stored workspace could not be read. Its original data has not been replaced. Export the raw backup before choosing whether to reset.</p>
           <div className="flex flex-wrap gap-4 mt-2">
             <button onClick={() => downloadRawBackup(recoveryRaw)} className="underline font-semibold">Export raw stored data</button>
-            <button onClick={() => setResetConfirmOpen(true)} disabled={ownership !== 'writer'} className="underline font-semibold disabled:opacity-50">Reset unreadable workspace</button>
+            <button onClick={() => setResetConfirmOpen(true)} disabled={!canReset} className="underline font-semibold disabled:opacity-50">Reset unreadable workspace</button>
           </div>
         </div>
       )}
@@ -340,7 +352,8 @@ function AppInner() {
       {/* Toasts */}
       <ToastContainer toasts={toasts} onRemove={removeToast} />
       </div>
-      <ConfirmDialog open={resetConfirmOpen} onClose={() => setResetConfirmOpen(false)} onConfirm={() => { resetWorkspace(); setResetConfirmOpen(false); }} title="Reset unreadable workspace?" message="This replaces the unreadable workspace with example data. Export the raw stored data first if you may need it. This cannot be undone." confirmLabel="Reset workspace" />
+      <ConfirmDialog open={recoverConfirmOpen} onClose={() => setRecoverConfirmOpen(false)} onConfirm={async () => { await recoverInterruptedWorkspace(); setRecoverConfirmOpen(false); }} title="Recover last saved workspace?" message="The previous tab did not confirm its final edits. Continue from the durable saved workspace? Available checkpoints are retained separately for export, and later final edits will never overwrite this workspace." confirmLabel="Recover saved workspace" />
+      <ConfirmDialog open={resetConfirmOpen} onClose={() => setResetConfirmOpen(false)} onConfirm={async () => { await resetWorkspace(); setResetConfirmOpen(false); }} title="Reset unreadable workspace?" message="This replaces the unreadable workspace with example data. Export the raw stored data first if you may need it. This cannot be undone." confirmLabel="Reset workspace" />
     </div>
   );
 }
