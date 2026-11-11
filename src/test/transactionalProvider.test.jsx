@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useEffect } from 'react';
 import { PlannerProvider, usePlanner, createPlannerRepository } from '../context/PlannerContext';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
@@ -54,4 +54,38 @@ describe('transactional provider smoke', () => {
     expect((await readStoredWorkspace()).state.tasks[task.id].title).toBe('Focused final smoke');
     expect(JSON.parse(localStorage.getItem('planner_v1')).state.tasks[task.id].title).toBe('Persistence smoke');
   });
+  it('does not paint or export example data while canonical startup is unacknowledged', async () => {
+    const generated = generateSeedData(); const state = { ...generated.state, currentPlanId: generated.firstPlanId };
+    state.plans[generated.firstPlanId].name = 'Actual saved workspace';
+    localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state }));
+    const native = indexedDB.open.bind(indexedDB); let release;
+    const open = vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+      const request = native(...args); let onSuccess;
+      Object.defineProperty(request, 'onsuccess', { configurable: true, get: () => null, set: callback => { onSuccess = callback; } });
+      request.addEventListener('success', event => { release = () => onSuccess(event); });
+      return request;
+    });
+    const view = render(<App />);
+    try {
+      await waitFor(() => expect(release).toBeTypeOf('function'));
+      expect(screen.queryAllByText(/Product Roadmap|Website Redesign/)).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'Export workspace backup', exact: true })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Export legacy raw data', exact: true })).toBeInTheDocument();
+      await act(async () => { release(); });
+      await waitFor(() => expect(screen.getAllByText('Actual saved workspace').length).toBeGreaterThan(0));
+    } finally { open.mockRestore(); view.unmount(); }
+  });
+
+  it('removes an open workspace modal when a real database version change revokes editing', async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Read-only workspace', exact: true })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Team members', exact: true }));
+    const dialog = screen.getByRole('dialog', { name: 'Team Members', exact: true });
+    await act(async () => { await new Promise((resolve, reject) => {
+      const request = indexedDB.open('planner-workspaces', 2); request.onsuccess = () => { request.result.close(); resolve(); }; request.onerror = () => reject(request.error);
+    }); });
+    expect(screen.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeInTheDocument();
+    expect(dialog).not.toBeInTheDocument();
+  });
+
 });

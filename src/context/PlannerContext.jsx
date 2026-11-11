@@ -510,12 +510,14 @@ export function PlannerProvider({ children }) {
   // Initial render is a non-editable shell. Never prime a legacy storage cache
   // and subsequently mistake those bytes for a fresh ownership read.
   const [historyReducer] = useState(() => undoable(reducer));
-  const [fullState, publishState] = useReducer((_previous, computed) => computed, null, () => ({ past: [], present: seedState(), future: [] }));
+  const [fullState, publishState] = useReducer((_previous, computed) => computed, null, () => ({ past: [], present: normalizeState({}), future: [] }));
   const fullStateRef = useRef(fullState);
   const { present: state, past, future } = fullState;
   const canUndo = past.length > 0;
   const canRedo = future.length > 0;
   const [saveFailed, setSaveFailed] = useState(false);
+  const [hasWorkspaceSnapshot, setHasWorkspaceSnapshot] = useState(false);
+  const hasWorkspaceSnapshotRef = useRef(false);
   const [ownership, setOwnership] = useState('pending');
   const [canReset, setCanReset] = useState(false);
   const [storageProblem, setStorageProblem] = useState(null);
@@ -577,6 +579,7 @@ export function PlannerProvider({ children }) {
     });
   }, [retainUnsaved]);
   const getWorkspaceSnapshot = useCallback(() => {
+    if (!hasWorkspaceSnapshotRef.current) return null;
     const { snapshot, conflicts } = mergeTextDrafts(latestStateRef.current, taskDraftsRef.current.values());
     for (const entry of conflicts) {
       retainUnsaved(recoveryDraftSnapshot(entry));
@@ -698,6 +701,7 @@ export function PlannerProvider({ children }) {
       adoptRecoveries(result.recoveries);
       if (!result.wrapper) exposeReleasedConflicts(null);
       if (result.wrapper) {
+        hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
         exposeReleasedConflicts(result.wrapper.state, result.status === 'ready');
         taskDraftsRef.current.clear();
         setDraftEpoch(value => value + 1);
@@ -754,6 +758,7 @@ export function PlannerProvider({ children }) {
         if (disposed || epoch !== expected || leaseRef.current?.ownsLock) return;
         adoptRecoveries(loaded.recoveries);
         if (loaded.wrapper) {
+          hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
           recoveryRef.current = null; setRecoveryRaw(null); setStorageProblem(null); setSaveFailed(false);
           exposeReleasedConflicts(loaded.wrapper.state);
           applyAction({ type: 'LOAD_WORKSPACE', payload: loaded.wrapper.state });
@@ -848,6 +853,7 @@ export function PlannerProvider({ children }) {
     sessionRef.current = null;
     try {
       const result = await repository.reset();
+      hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
       taskDraftsRef.current.clear(); setDraftEpoch(value => value + 1);
       applyAction({ type: 'LOAD_WORKSPACE', payload: result.wrapper.state });
       recoveryRef.current = null; setRecoveryRaw(null);
@@ -905,8 +911,8 @@ export function PlannerProvider({ children }) {
     [state.priorities]);
 
   const value = useMemo(
-    () => ({ state, dispatch, canUndo, canRedo, saveFailed, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
-    [state, dispatch, canUndo, canRedo, saveFailed, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
+    () => ({ state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
+    [state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
   );
 
   return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;

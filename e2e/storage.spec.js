@@ -80,11 +80,10 @@ test('denied startup storage and reminder settings stay read-only with memory ex
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Something went wrong', exact: true })).toHaveCount(0);
   await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeVisible();
-  const warning = page.getByRole('alert').filter({ hasText: /Changes aren't being saved/ });
-  await expect(warning).toBeVisible();
-  const pending = page.waitForEvent('download');
-  await warning.getByRole('button', { name: 'Export current workspace', exact: true }).click();
-  expect(JSON.parse(await readDownload(await pending)).version).toBe(6);
+  await expect(page.getByRole('alert', { name: 'Workspace storage needs attention', exact: true })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Workspace not loaded', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export workspace backup', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Export legacy raw data', exact: true })).toBeVisible();
 });
 
 test('unavailable coordination is safely read-only, with export still reachable', async ({ page }) => {
@@ -95,7 +94,7 @@ test('unavailable coordination is safely read-only, with export still reachable'
   await page.goto('/');
   await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Safe browser coordination is unavailable');
   await expect(page.getByRole('button', { name: 'More options', exact: true }).click({ trial: true, timeout: 750 })).rejects.toThrow();
-  await expect(page.getByRole('button', { name: 'Export workspace backup', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Export legacy raw data', exact: true })).toBeEnabled();
 });
 
 test('unreadable stored bytes remain intact until raw export and explicit reset confirmation', async ({ page }) => {

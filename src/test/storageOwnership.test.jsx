@@ -102,7 +102,8 @@ describe('workspace ownership at persistence boundaries', () => {
     try {
       render(<App />); await screen.findByRole('alert', { name: 'Workspace storage needs attention' });
       expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument(); expect(screen.getByRole('status', { name: 'Read-only workspace' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Export current workspace' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Export legacy raw data' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Export workspace backup', exact: true })).not.toBeInTheDocument();
     } finally { open.mockRestore(); }
   });
 

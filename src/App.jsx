@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 
 function AppInner() {
-  const { state, dispatch, getBucketsForPlan, saveFailed, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
+  const { state, dispatch, getBucketsForPlan, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
   const { currentView, currentPlanId } = state;
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -52,7 +52,13 @@ function AppInner() {
   // A full-width inert drawer still paints over the read-only notice/export on
   // phones. Ownership release has already captured its draft synchronously;
   // close the cached editor so the read-only recovery controls stay readable.
-  useEffect(() => { if (!canEdit) setSelectedTaskId(null); }, [canEdit]);
+  useEffect(() => {
+    if (!canEdit) {
+      setSelectedTaskId(null); setMembersOpen(false); setStatsOpen(false);
+      setMobileSidebarOpen(false); setShortcutsOpen(false); setLabelsOpen(false);
+      setPrioritiesOpen(false); setPaletteOpen(false);
+    }
+  }, [canEdit]);
 
   useReminders(state.tasks, state.plans, remindersOn && canEdit);
 
@@ -285,7 +291,7 @@ function AppInner() {
       {!canEdit && ownership !== 'writer' && (
         <div role="status" aria-label="Read-only workspace" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 p-3 text-sm">
           <p>{ownership === 'pending' ? 'Checking workspace ownership and saved data. Editing is unavailable until both are verified.' : ownership === 'readonly' ? 'Read-only workspace. Another tab is editing. This tab will load the latest saved workspace when editing becomes available.' : ownership === 'recovering' ? 'Read-only workspace. The previous tab has not confirmed its final edits.' : storageProblem ? 'Read-only workspace. Saved data could not be verified.' : 'Read-only workspace. Safe browser coordination is unavailable. Use a browser with Web Locks on localhost or HTTPS to edit.'}</p>
-          <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="mt-2 underline font-semibold">Export workspace backup</button>
+          {hasWorkspaceSnapshot && <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="mt-2 underline font-semibold">Export workspace backup</button>}
           <button onClick={() => { const raw = readSetting('planner_v1'); if (raw !== null) downloadRawBackup(raw); else toast('Legacy raw data is unavailable.', 'error'); }} className="mt-2 ml-4 underline font-semibold">Export legacy raw data</button>
         </div>
       )}
@@ -293,7 +299,7 @@ function AppInner() {
         <div role="alert" aria-label="Workspace storage needs attention" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 p-3 text-sm">
           <p>{storageProblem}</p>
           <div className="flex flex-wrap gap-4 mt-2">
-            <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold">Export in-memory workspace</button>
+            {hasWorkspaceSnapshot && <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold">Export in-memory workspace</button>}
             <button onClick={async () => { try { downloadRawBackup(JSON.stringify(await exportStoredWorkspace(), null, 2)); } catch { toast('Stored data is unavailable. Your in-memory export remains available.', 'error'); } }} className="underline font-semibold">Export stored recovery data</button>
             {pendingPredecessor && <button onClick={() => setRecoverConfirmOpen(true)} disabled={!canReset} className="underline font-semibold disabled:opacity-50">Recover last saved workspace</button>}
             {!pendingPredecessor && recoveryRaw === null && canReset && <button onClick={() => setResetConfirmOpen(true)} className="underline font-semibold">Reset workspace</button>}
@@ -311,8 +317,8 @@ function AppInner() {
       )}
       {saveFailed && (
         <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-2 text-center">
-          Changes aren&apos;t being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
-          <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold ml-2">Export current workspace</button>
+          {hasWorkspaceSnapshot ? <>Changes aren&apos;t being saved — browser storage is full or unavailable. Export a backup now to avoid losing work.
+          <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold ml-2">Export current workspace</button></> : <>No workspace has been loaded. Stored data is unavailable; use the raw recovery exports or reload.</>}
         </div>
       )}
       {unsavedWorkspaces.length > 0 && (
@@ -321,10 +327,10 @@ function AppInner() {
           {unsavedWorkspaces.map((snapshot, index) => <button key={index} onClick={() => downloadBackup(snapshot, SCHEMA_VERSION)} className="underline font-semibold mr-4 mt-1">Export unsaved workspace {index + 1}</button>)}
         </div>
       )}
-      <div {...(!canEdit ? { inert: '' } : {})} className="flex flex-col flex-1 min-h-0">
+      {hasWorkspaceSnapshot ? <div {...(!canEdit ? { inert: '' } : {})} className="flex flex-col flex-1 min-h-0">
       <TopNav onMembersOpen={() => setMembersOpen(true)} onStatsOpen={() => setStatsOpen(true)} onMenuClick={() => setMobileSidebarOpen(true)} onShortcutsOpen={() => setShortcutsOpen(true)} onLabelsOpen={() => setLabelsOpen(true)} onPrioritiesOpen={() => setPrioritiesOpen(true)} remindersOn={remindersOn} onToggleReminders={toggleReminders} toast={toast} />
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar toast={toast} mobileOpen={mobileSidebarOpen} onClose={() => setMobileSidebarOpen(false)} />
+        <Sidebar toast={toast} mobileOpen={canEdit && mobileSidebarOpen} onClose={() => setMobileSidebarOpen(false)} />
 
         <main className="flex-1 overflow-hidden bg-white dark:bg-gray-900">
           {currentView === 'mytasks' ? (
@@ -342,21 +348,21 @@ function AppInner() {
       </div>
 
       {/* Task detail */}
-      {selectedTaskId && (
+      {canEdit && selectedTaskId && (
         <TaskDetail taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} toast={toast} />
       )}
 
       {/* Modals */}
+      {canEdit && <>
       <MembersPanel open={membersOpen} onClose={() => setMembersOpen(false)} toast={toast} />
       <LabelsPanel open={labelsOpen} onClose={() => setLabelsOpen(false)} toast={toast} />
       <PrioritiesPanel open={prioritiesOpen} onClose={() => setPrioritiesOpen(false)} toast={toast} />
       <PlanStats open={statsOpen} onClose={() => setStatsOpen(false)} />
       <ShortcutsHelp open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} entries={paletteEntries} />
-
-      {/* Toasts */}
+      </>}
+      </div> : <div role="status" aria-label="Workspace not loaded" className="flex-1 grid place-items-center p-6 text-center text-gray-600 dark:text-gray-300"><p>Waiting for a verified saved workspace. No example data has been loaded.</p></div>}
       <ToastContainer toasts={toasts} onRemove={removeToast} />
-      </div>
       <ConfirmDialog open={recoverConfirmOpen} onClose={() => setRecoverConfirmOpen(false)} onConfirm={async () => { await recoverInterruptedWorkspace(); setRecoverConfirmOpen(false); }} title="Recover last saved workspace?" message="The previous tab did not confirm its final edits. Continue from the durable saved workspace? Available checkpoints are retained separately for export, and later final edits will never overwrite this workspace." confirmLabel="Recover saved workspace" />
       <ConfirmDialog open={resetConfirmOpen} onClose={() => setResetConfirmOpen(false)} onConfirm={async () => { await resetWorkspace(); setResetConfirmOpen(false); }} title="Reset unreadable workspace?" message="This replaces the unreadable workspace with example data. Export the raw stored data first if you may need it. This cannot be undone." confirmLabel="Reset workspace" />
     </div>
