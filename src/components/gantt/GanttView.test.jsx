@@ -13,14 +13,14 @@ const makeTask = (overrides = {}) => ({
   completed: false, ...overrides,
 });
 
-function setup(tasks = [makeTask()], priorityColor = '#3b82f6') {
+function setup(tasks = [makeTask()], priorityColor = '#3b82f6', bucketId = 'bucket') {
   planner = {
     state: {
       currentPlanId: 'plan', currentView: 'gantt', members: {},
       priorities: { medium: { name: 'Medium', color: priorityColor } },
     },
     dispatch: vi.fn(),
-    getBucketsForPlan: () => [{ id: 'bucket', name: 'Delivery', color: '#6366f1' }],
+    getBucketsForPlan: () => [{ id: bucketId, name: 'Delivery', color: '#6366f1' }],
     getTasksForBucket: () => tasks,
     applyFilters: value => value,
   };
@@ -138,6 +138,18 @@ describe('Gantt pointer rescheduling', () => {
 });
 
 describe('Gantt rows and timeline range', () => {
+  it.each(['constructor', '__proto__', 'toString'])('does not inherit a collapsed flag from bucket ID %s', async bucketId => {
+    setup([makeTask()], '#3b82f6', bucketId);
+    const user = userEvent.setup();
+    const collapse = screen.getByRole('button', { name: 'Collapse bucket: Delivery' });
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(getBar()).toBeInTheDocument();
+    await user.click(collapse);
+    expect(screen.queryByRole('button', { name: /^Open timeline task:/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Expand bucket: Delivery' }));
+    expect(getBar()).toBeInTheDocument();
+  });
+
   it('collapses both names and bars and expands them together', async () => {
     setup();
     const user = userEvent.setup();

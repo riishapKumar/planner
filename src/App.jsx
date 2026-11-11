@@ -315,7 +315,7 @@ function AppInner() {
           ) : currentView === 'archived' ? (
             <ArchivedView toast={toast} />
           ) : currentView === 'gantt' && currentPlanId ? (
-            <GanttView onTaskClick={handleTaskClick} />
+            <GanttView onTaskClick={handleTaskClick} taskDetailOpen={!!selectedTaskId} />
           ) : currentView === 'schedule' && currentPlanId ? (
             <ScheduleView onTaskClick={handleTaskClick} taskDetailOpen={!!selectedTaskId} />
           ) : (
