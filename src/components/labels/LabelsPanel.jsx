@@ -80,7 +80,7 @@ export function LabelsPanel({ open, onClose, toast }) {
             <div key={l.id} className={`flex items-center gap-3 p-3 rounded-xl bg-gray-50 dark:bg-gray-800 group ${editingId === l.id ? 'ring-2 ring-blue-500/40' : ''}`}>
               <span className="px-2 py-0.5 rounded-full text-xs font-medium truncate" style={{ backgroundColor: safeColor(l.color), color: foregroundFor(l.color) }}>{l.name}</span>
               <div className="flex-1" />
-              <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-all">
+              <div className="flex items-center gap-0.5 opacity-100 sm:[@media(hover:hover)]:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-all">
                 <button onClick={() => startEdit(l)} aria-label={`Edit ${l.name}`}
                   className="p-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/20 text-gray-500 dark:text-gray-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors">
                   <Edit3 size={14} />

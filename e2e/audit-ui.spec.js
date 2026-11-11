@@ -118,3 +118,70 @@ test('My Tasks distinguishes filtered results from an empty workspace', async ({
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true })).toBeVisible();
 });
+
+test('search shortcut stays inside an open dialog and still focuses search on the board', async ({ page }, testInfo) => {
+  await boot(page, { theme: testInfo.project.metadata.theme });
+  await page.keyboard.press('Control+/');
+  await expect(page.getByRole('textbox', { name: 'Search tasks', exact: true })).toBeFocused();
+  await openOptions(page, 'Manage labels');
+  const dialog = page.getByRole('dialog', { name: 'Labels', exact: true });
+  const name = dialog.getByRole('textbox', { name: 'Label name', exact: true });
+  await name.click();
+  await page.keyboard.press('Control+/');
+  await expect(name).toBeFocused();
+});
+
+test('Escape dismisses nested Board pickers, filters and mobile options one layer at a time', async ({ page, isMobile }, testInfo) => {
+  await boot(page, { theme: testInfo.project.metadata.theme });
+  const filter = page.getByRole('button', { name: /^Filter(?: \d+)?$/ });
+  await filter.click();
+  await expect(page.getByRole('button', { name: 'Close filters', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'From: none selected', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Choose from', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Choose from', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close filters', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Close filters', exact: true })).toHaveCount(0);
+  await expect(filter).toBeFocused();
+  if (isMobile) {
+    const options = page.getByRole('button', { name: 'Board options', exact: true });
+    await options.tap();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Escape');
+    await expect(options).toHaveAttribute('aria-expanded', 'false');
+    await expect(options).toBeFocused();
+  }
+});
+
+test('tablet touch can discover management edit actions without hover', async ({ page, isMobile }, testInfo) => {
+  test.skip(!isMobile, 'The audit uses an emulated tablet touch context.');
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await boot(page, { theme: testInfo.project.metadata.theme });
+  const observations = [];
+  for (const [panel, action, edit, field] of [
+    ['Labels', 'Manage labels', 'Edit Acceptance label', 'Label name'],
+    ['Priorities', 'Manage priorities', 'Edit Urgent', 'Priority name'],
+    ['Team Members', null, 'Edit Alex Reviewer', 'Member full name'],
+  ]) {
+    if (action) await openOptions(page, action);
+    else await page.getByRole('button', { name: 'Team members', exact: true }).tap();
+    const dialog = page.getByRole('dialog', { name: panel, exact: true });
+    const control = dialog.getByRole('button', { name: edit, exact: true });
+    const effectiveOpacity = () => control.evaluate(el => {
+      let value = 1;
+      for (let node = el; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
+      return value;
+    });
+    // Wait for the dialog's entry animation before measuring its controls.
+    // The pre-fix hover-only wrapper remains at zero after that animation.
+    await expect.poll(effectiveOpacity, { message: `${panel} edit must be discoverable without hover` }).toBe(1);
+    const opacity = await effectiveOpacity();
+    await control.tap();
+    await expect(dialog.getByRole('textbox', { name: field, exact: true })).not.toHaveValue('');
+    observations.push({ panel, opacity, touchEditingWorked: true });
+    await dialog.getByRole('button', { name: 'Close dialog', exact: true }).tap();
+  }
+  await testInfo.attach('tablet-management-actions', { body: JSON.stringify(observations, null, 2), contentType: 'application/json' });
+  for (const observation of observations) expect(observation.opacity, `${observation.panel} edit must be discoverable without hover`).toBe(1);
+});

@@ -5,7 +5,7 @@ import { Avatar } from '../ui/Avatar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { downloadBackup } from '../../utils/backup';
 import { useOutsideClick } from '../../hooks/useOutsideClick';
-import { useEscapeClose } from '../../hooks/useEscapeClose';
+import { hasActiveOverlay, useEscapeClose } from '../../hooks/useEscapeClose';
 
 export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpen, onLabelsOpen, onPrioritiesOpen, remindersOn, onToggleReminders, toast }) {
   const { state, dispatch, canUndo, canRedo, getPlanStats, getWorkspaceSnapshot } = usePlanner();
@@ -51,6 +51,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
     const handler = (e) => {
       if (e.key === '/' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
+        if (hasActiveOverlay()) return;
         searchRef.current?.focus();
       }
     };
@@ -112,7 +113,7 @@ export function TopNav({ onMembersOpen, onStatsOpen, onMenuClick, onShortcutsOpe
     <header className="h-14 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center px-4 gap-3 flex-shrink-0 z-30">
       {/* Logo + Toggle */}
       <div className="flex items-center gap-2 flex-shrink-0">
-        <button onClick={onMenuClick} aria-label="Open menu" className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 lg:hidden transition-colors">
+        <button onClick={e => { e.currentTarget.focus(); onMenuClick(); }} aria-label="Open menu" className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 lg:hidden transition-colors">
           <Menu size={18} />
         </button>
         <div className="flex items-center gap-2 select-none">

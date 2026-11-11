@@ -17,6 +17,7 @@ import { MemberPicker } from '../ui/MemberPicker';
 import { EmptyState } from '../ui/EmptyState';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DatePicker } from '../ui/DatePicker';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 // One-click filter presets. Defined at module scope so the clock is read when a
 // preset is CLICKED rather than while the panel renders — reading it during
@@ -163,6 +164,12 @@ export function BoardView({ onTaskClick, toast }) {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const planFileRef = useRef(null);
+  const filterButtonRef = useRef(null);
+  const boardMenuButtonRef = useRef(null);
+  const closeFilters = () => { setFilterOpen(false); filterButtonRef.current?.focus(); };
+  const closeBoardMenu = () => { setBoardMenuOpen(false); boardMenuButtonRef.current?.focus(); };
+  useEscapeClose(filterOpen, closeFilters);
+  useEscapeClose(boardMenuOpen, closeBoardMenu);
 
   // Clear selection when switching plans.
   useEffect(() => { setSelectedIds(new Set()); }, [currentPlanId]);
@@ -400,14 +407,16 @@ export function BoardView({ onTaskClick, toast }) {
 
         <div className="relative">
           <button
+            ref={filterButtonRef}
             onClick={() => setFilterOpen(o => !o)}
+            aria-expanded={filterOpen}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${activeFilters ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-300 text-blue-700 dark:text-blue-400' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-300 bg-white dark:bg-gray-800'}`}
           >
             <Filter size={13} />
             Filter
             {filterCount > 0 && <span className="bg-blue-600 text-white rounded-full w-4 h-4 flex items-center justify-center text-[10px]">{filterCount}</span>}
           </button>
-          {filterOpen && <FilterPanel onClose={() => setFilterOpen(false)} />}
+          {filterOpen && <FilterPanel onClose={closeFilters} />}
         </div>
 
         {/* Sort (desktop; on mobile it's in the board ⋯ menu) */}
@@ -467,26 +476,26 @@ export function BoardView({ onTaskClick, toast }) {
 
         {/* Mobile: board overflow (sort + per-plan export/import) */}
         <div className="ml-auto sm:hidden relative">
-          <button onClick={() => setBoardMenuOpen(o => !o)} aria-label="Board options" aria-haspopup="menu" aria-expanded={boardMenuOpen}
+          <button ref={boardMenuButtonRef} onClick={() => setBoardMenuOpen(o => !o)} aria-label="Board options" aria-haspopup="menu" aria-expanded={boardMenuOpen}
             className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800">
             <MoreHorizontal size={16} />
           </button>
           {boardMenuOpen && (
             <>
-              <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setBoardMenuOpen(false)} />
+              <div aria-hidden="true" className="fixed inset-0 z-10" onClick={closeBoardMenu} />
               <div className="absolute right-0 top-10 z-20 bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 py-1 min-w-48 animate-fade-in">
                 <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Sort by</p>
                 {[['manual', 'Manual order'], ['priority', 'Priority'], ['dueDate', 'Due date'], ['title', 'Title']].map(([v, l]) => (
-                  <button key={v} onClick={() => { setSortBy(v); setBoardMenuOpen(false); }}
+                  <button key={v} onClick={() => { setSortBy(v); closeBoardMenu(); }}
                     className={`w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors ${sortBy === v ? 'text-blue-600 dark:text-blue-400 font-medium' : 'text-gray-700 dark:text-gray-300'}`}>
                     {l} {sortBy === v && <Check size={14} />}
                   </button>
                 ))}
                 <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
-                <button onClick={() => { handleExportPlan(); setBoardMenuOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                <button onClick={() => { handleExportPlan(); closeBoardMenu(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                   <Download size={14} className="text-gray-400" /> Export plan
                 </button>
-                <button onClick={() => { planFileRef.current?.click(); setBoardMenuOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                <button onClick={() => { planFileRef.current?.click(); closeBoardMenu(); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
                   <FilePlus size={14} className="text-gray-400" /> Import plan
                 </button>
               </div>
