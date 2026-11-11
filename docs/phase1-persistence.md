@@ -14,7 +14,7 @@ migration/normalization through `createPlannerRepository`. Its public seam is:
 
 - `acquire({token,isCurrent,journalHint,allowLegacyInitialization})`: transactionally
   resolve a predecessor and open a session, or return a read-only recovery state.
-- `read()`: canonical head and durable recovery copies, without claiming ownership.
+- `read()`: canonical head and durable recovery copies, without claiming ownership. It may archive old interrupted/unknown evidence; it never changes the canonical head.
 - `commit({session,sequence,expectedHeadRevision,wrapper})`: conditional transaction;
   resolve only on completion, reject aborts and ended/stale sessions.
 - `checkpointSync(...)`: reserve/check the exact current exit snapshot while visible.
@@ -98,7 +98,11 @@ last durable head. Recovery archives the head, token and all available checkpoin
 bytes before resuming. Both its durable head and a different valid checkpoint can
 be exported separately. A later final journal from that interrupted session is
 archived as a recovery copy and never replayed over current work. Unknown session
-journals are likewise retained, not treated as canonical.
+journals are likewise retained, not treated as canonical. Once a canonical head
+exists, reads/acquisitions sweep the exact workspace journal prefix so copies
+that arrived while every document was closed remain discoverable after restart.
+The sweep is idempotent, ignores sealed/covered sessions and other workspaces,
+and never promotes old content over the current head.
 
 Unacknowledged startup renders a neutral shell, with no unrelated example plans
 or fake saved-workspace export. Raw recovery remains accessible. Every workspace
