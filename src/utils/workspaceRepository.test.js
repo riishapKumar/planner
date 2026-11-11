@@ -183,4 +183,42 @@ describe('transactional workspace authority and handoff fence', () => {
     const b = h.make(); const next = await b.acquire({ token: 'B' }); expect(next.wrapper.state.title).toBe('Final X'); b.close();
   });
 
+  it.each(['startup', 'reader refresh'])('discovers an unseen interrupted final journal during %s without replaying it over the current head', async surface => {
+    const h = harness(); const a = h.make(); const initial = await a.acquire({ token: 'A' });
+    const finalA = a.finishSync({ session: initial.session, sequence: 1, wrapper: wrapper('A unseen final X') });
+    const b = h.make({ storage: { ...h.storage, getItem: key => key === finalA.key ? null : h.storage.getItem(key) } });
+    const blocked = await b.acquire({ token: 'B' }); expect(blocked.status).toBe('predecessor-pending'); expect(blocked.journalRaw).toBeNull();
+    await b.resolveInterrupted({ predecessor: blocked.predecessor });
+    const openedB = await b.acquire({ token: 'B' });
+    await b.commit({ session: openedB.session, sequence: 1, expectedHeadRevision: openedB.headRevision, wrapper: wrapper('B saved Y') });
+    b.finishSync({ session: openedB.session, sequence: 1, wrapper: wrapper('B saved Y') });
+    let cacheMiss = surface === 'reader refresh';
+    const c = h.make({ storage: { ...h.storage, getItem: key => cacheMiss && key === finalA.key ? null : h.storage.getItem(key) } });
+    const openedC = await c.acquire({ token: 'C' });
+    expect(openedC.status).toBe('ready'); expect(openedC.wrapper.state.title).toBe('B saved Y');
+    expect(openedC.recoveries.some(copy => copy.wrapper?.state.title === 'A unseen final X')).toBe(surface === 'startup');
+    cacheMiss = false;
+    const read = await c.read(); expect(read.wrapper.state.title).toBe('B saved Y');
+    expect(read.recoveries.filter(copy => copy.wrapper?.state.title === 'A unseen final X')).toHaveLength(1);
+    expect(h.storage.getItem(finalA.key)).toBe(finalA.raw);
+    c.finishSync({ session: openedC.session, sequence: 0, wrapper: openedC.wrapper });
+  });
+
+  it('sweeps unknown same-workspace journals as recovery only and ignores sealed covered sessions and other workspaces', async () => {
+    const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
+    const final = a.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('A covered final') });
+    const b = h.make(); const current = await b.acquire({ token: 'B' });
+    h.storage.setItem(final.key, final.raw); // A stale cache can still show covered data.
+    const unknown = { ...JSON.parse(final.raw), token: 'unknown', wrapper: wrapper('Unknown recoverable X') };
+    h.storage.setItem(finalJournalKey(DEFAULT_WORKSPACE, 'unknown'), JSON.stringify(unknown));
+    h.storage.setItem(finalJournalKey('other-workspace', 'foreign'), JSON.stringify({ ...unknown, workspaceId: 'other-workspace', wrapper: wrapper('Foreign private data') }));
+    const read = await b.read();
+    expect(read.wrapper.state.title).toBe('A covered final');
+    expect(read.recoveries.filter(copy => copy.wrapper?.state.title === 'Unknown recoverable X')).toHaveLength(1);
+    expect(read.recoveries.some(copy => copy.wrapper?.state.title === 'A covered final')).toBe(false);
+    expect(read.recoveries.some(copy => copy.raw?.includes('Foreign private data'))).toBe(false);
+    expect((await b.read()).recoveries.filter(copy => copy.wrapper?.state.title === 'Unknown recoverable X')).toHaveLength(1);
+    b.finishSync({ session: current.session, sequence: 0, wrapper: current.wrapper });
+  });
+
 });

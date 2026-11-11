@@ -132,17 +132,20 @@ export function createWorkspaceRepository({
       request.onsuccess = guard(() => done(request.result || null));
     });
     if (!head) return { status: 'empty', wrapper: null, recoveries: await listRecoveries() };
+    await sweepJournals();
     const wrapper = validHead(head, workspaceId) ? decode(head.wrapper) : null;
     return { status: wrapper ? 'ready' : 'recovery', wrapper, headRevision: head.revision, generation: head.generation, session: head.session, raw: wrapper ? null : JSON.stringify(head.wrapper), recoveries: await listRecoveries() };
   };
 
   const acquire = async ({ token = id(), isCurrent = () => true, journalHint, allowLegacyInitialization = true } = {}) => {
     let consumed;
+    let observedHead = false;
     const result = await transaction('readwrite', (stores, done, guard, abort) => {
       const request = stores.heads.get(workspaceId);
       request.onsuccess = guard(() => {
         if (!isCurrent()) { abort(failure('Workspace acquisition was cancelled.')); return; }
         let head = request.result;
+        observedHead = !!head;
         const begin = () => {
           if (!isCurrent()) { abort(failure('Workspace acquisition was cancelled.')); return; }
           if (head.generation >= Number.MAX_SAFE_INTEGER) { done({ status: 'recovery', wrapper: head.wrapper, reason: 'Workspace generation is exhausted. Export recovery data before resetting.' }); return; }
@@ -207,6 +210,7 @@ export function createWorkspaceRepository({
       });
     });
     if (consumed) { try { storage?.removeItem(consumed.key); } catch {} }
+    if (observedHead || result.status === 'ready') await sweepJournals();
     const recoveries = await listRecoveries();
     if (result.status === 'ready' && !isCurrent()) {
       // Cancellation after native transaction completion must not leave an
@@ -302,6 +306,22 @@ export function createWorkspaceRepository({
         done(true);
       });
     });
+  };
+
+  // Storage events are notifications, not a durable delivery guarantee. A final
+  // checkpoint may outlive both documents and arrive after explicit recovery.
+  // Sweep only AFTER a canonical head is known to exist; never prime a waiting
+  // client's legacy cache or use absent keys as a clean initial workspace.
+  const sweepJournals = async () => {
+    const copies = [];
+    try {
+      const prefix = JOURNAL_PREFIX + encodeURIComponent(workspaceId) + ':';
+      for (let index = 0; index < (storage?.length || 0); index++) {
+        const key = storage.key(index);
+        if (key?.startsWith(prefix)) copies.push({ key, raw: storage.getItem(key) });
+      }
+    } catch { return; } // Retain raw bytes; canonical IDB reads remain available.
+    for (const copy of copies) await archiveJournal(copy);
   };
 
   const archiveLegacy = raw => transaction('readwrite', (stores, done) => {
