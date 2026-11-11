@@ -179,7 +179,9 @@ export function computePlanStats(tasks) {
 
 function seedState() {
   const seed = generateSeedData();
-  return { ...seed.state, currentPlanId: seed.firstPlanId };
+  // Startup/reset must publish the same canonical shape later reads return;
+  // otherwise harmless repair fields look like a conflicting recovery copy.
+  return normalizeState({ ...seed.state, currentPlanId: seed.firstPlanId }, { now: new Date().toISOString() });
 }
 
 export function reducer(state, action) {
@@ -505,7 +507,13 @@ export function createPlannerRepository(options = {}) {
   });
 }
 
-const sameContent = (a, b) => ['plans', 'buckets', 'tasks', 'members', 'labels', 'priorities'].every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+const sameValue = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+};
+const sameContent = (a, b) => ['plans', 'buckets', 'tasks', 'members', 'labels', 'priorities'].every(key => sameValue(a[key], b[key]));
 
 export function PlannerProvider({ children }) {
   // Initial render is a non-editable shell. Never prime a legacy storage cache
@@ -597,7 +605,7 @@ export function PlannerProvider({ children }) {
           dismissedRecoveryIdsRef.current.add(sourceId);
         }
       }
-      setRecoveryCopies(previous => previous.filter(value => value.id !== id));
+      setRecoveryCopies(previous => previous.filter(value => value.id !== id && !value.sourceIds?.every(sourceId => dismissedRecoveryIdsRef.current.has(sourceId))));
       return true;
     } catch { return false; }
   }, [repository, recoveryCopies]);
@@ -749,7 +757,6 @@ export function PlannerProvider({ children }) {
     let disposed = false;
     let bootstrapRun = null;
     let queuedHint;
-    let token;
     let released = true;
     let waitedForOwner = false;
     const current = expected => !disposed && epoch === expected && !!leaseRef.current?.ownsLock;
@@ -798,7 +805,7 @@ export function PlannerProvider({ children }) {
       bootstrapRun = run;
       const journalHint = queuedHint; queuedHint = null;
       try {
-        const result = await repository.acquire({ token, isCurrent: () => current(expected), journalHint, allowLegacyInitialization: !waitedForOwner });
+        const result = await repository.acquire({ token: createWorkspaceToken(), isCurrent: () => current(expected), journalHint, allowLegacyInitialization: !waitedForOwner });
         applyResult(result, expected);
       } catch (error) {
         if (current(expected)) {
@@ -838,12 +845,11 @@ export function PlannerProvider({ children }) {
       if (disposed || !released) return;
       released = false;
       ++epoch;
-      token = null;
       sessionRef.current = null; predecessorRef.current = null;
       leaseRef.current?.release();
       setOwnership('pending');
       leaseRef.current = createWorkspaceLease({
-        onAcquire: async () => { token = createWorkspaceToken(); await Promise.resolve(); setCanReset(true); await bootstrap(); },
+        onAcquire: async () => { await Promise.resolve(); setCanReset(true); await bootstrap(); },
         onStatus: status => {
           if (status === 'writer') { if (sessionRef.current && !blockedRef.current) setOwnership('writer'); }
           else { if (status === 'readonly') waitedForOwner = true; setOwnership(status); if (status === 'readonly' || status === 'unsupported' || status === 'unavailable') void readerRefresh(); }

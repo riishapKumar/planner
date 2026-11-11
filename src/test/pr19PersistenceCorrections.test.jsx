@@ -99,4 +99,25 @@ describe('PR 19 persistence review corrections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export legacy raw data', exact: true }));
     expect(download).toHaveBeenCalledWith(raw);
   });
+
+  it('resets into a fresh editable session and keeps dismissed reset copies gone after reload', async () => {
+    const view = mount();
+    await editable();
+    const before = Object.keys(planner.state.tasks);
+    await act(async () => { expect(await planner.resetWorkspace()).toBe(true); });
+    await editable();
+    expect(Object.keys(planner.state.tasks)).not.toEqual(before);
+    expect(planner.saveFailed).toBe(false);
+    for (const copy of planner.recoveryCopies) {
+      await act(async () => { expect(await planner.dismissRecoveryCopy(copy.id)).toBe(true); });
+    }
+    expect(planner.recoveryCopies).toHaveLength(0);
+    const after = Object.keys(planner.state.tasks);
+    view.unmount();
+    mount();
+    await editable();
+    expect(Object.keys(planner.state.tasks)).toEqual(after);
+    expect(planner.recoveryCopies).toHaveLength(0);
+    expect(planner.saveFailed).toBe(false);
+  });
 });
