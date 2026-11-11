@@ -65,6 +65,11 @@ the key. This matters because every reducer case looks entities up by key: a
 record whose `id` differs renders through `Object.values()` but can never be
 updated or deleted.
 
+JSON keys such as `__proto__` are also data. Normalization and older migrations
+define them as own records rather than invoking inherited object setters.
+Their tasks and references remain recoverable through JSON reload; grouping
+statistics likewise use dictionaries without inherited entries.
+
 ### Plan
 
 ```js
@@ -385,11 +390,36 @@ than an intended workflow.
 Deletions are undoable (Ctrl+Z) but **only within the session** — history is not
 persisted.
 
+Undo/redo preserve current navigation and filters, while dropping member,
+label, or priority selections whose entities disappear in the restored content.
+Valid selections and the explicit Unassigned (`null`) filter remain intact.
+
 Reducer invariant: a no-op **must** return the same state reference, because the
 `undoable` wrapper skips history when `next === present`. All `UPDATE_*` and
 `DELETE_*` cases guard on missing ids for this reason.
 
 ---
+
+## Per-plan transfer
+
+The separate `planner-plan` JSON export contains one plan and arrays of its
+buckets, tasks (including archived tasks), referenced members/labels, and the
+optional `priorities` array. Members include meeting-only attendees as well as
+task assignees. Priority metadata is limited to priorities used by those tasks.
+
+Import normalizes the isolated incoming records before merging, then allocates
+fresh entity IDs and rewires bucket, assignee, label, meeting-attendee and
+priority references. Malformed nested fields use the same repairs as workspace
+imports, rather than reaching UI controls with unsafe array/string shapes.
+Unknown task buckets still use the first imported bucket, or a generated
+Imported bucket. Existing destination records are not normalized or replaced.
+
+Older version-1–5 plan files without priority metadata remain accepted: a known
+priority key uses its destination configuration; an unknown key resolves to the
+destination's first configured priority immediately. Duplicate IDs within an
+incoming entity array and non-integer versions are rejected before merging.
+This is an additive transfer-field correction, not a change to canonical
+workspace storage: schema remains **5** and no new migration is required.
 
 ## localStorage limitations
 

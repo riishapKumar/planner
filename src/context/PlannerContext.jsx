@@ -59,10 +59,8 @@ export function migrate(wrapper, { now } = {}) {
     // v2 had no per-task `meeting`. Reads all use `task.meeting?.…` so absence
     // is already safe — this just normalizes the shape so exports and the
     // task factory agree.
-    const tasks = {};
-    for (const [id, t] of taskEntries(state)) {
-      tasks[id] = isRecord(t) && t.meeting === undefined ? { ...t, meeting: null } : t;
-    }
+    const tasks = Object.fromEntries(taskEntries(state).map(([id, t]) =>
+      [id, isRecord(t) && t.meeting === undefined ? { ...t, meeting: null } : t]));
     state = { ...state, tasks };
     version = 3;
   }
@@ -70,12 +68,11 @@ export function migrate(wrapper, { now } = {}) {
     // v3 allowed exactly one assignee per task. Widen to a list, preserving the
     // existing person; `null` (unassigned) becomes an empty list. filters carry
     // the same rename so saved/quick filters keep working.
-    const tasks = {};
-    for (const [id, t] of taskEntries(state)) {
-      if (!isRecord(t)) { tasks[id] = t; continue; }
+    const tasks = Object.fromEntries(taskEntries(state).map(([id, t]) => {
+      if (!isRecord(t)) return [id, t];
       const { assigneeId, ...rest } = t;
-      tasks[id] = { ...rest, assigneeIds: assigneeId ? [assigneeId] : (t.assigneeIds || []) };
-    }
+      return [id, { ...rest, assigneeIds: assigneeId ? [assigneeId] : (t.assigneeIds || []) }];
+    }));
     state = { ...state, tasks };
     version = 4;
   }
@@ -86,13 +83,11 @@ export function migrate(wrapper, { now } = {}) {
     // as the recovery container and having orphan tasks filed into it.
     const strip = (slice) => {
       if (!isRecord(slice)) return slice;
-      const out = {};
-      for (const [id, r] of Object.entries(slice)) {
-        if (!isRecord(r)) { out[id] = r; continue; }
+      return Object.fromEntries(Object.entries(slice).map(([id, r]) => {
+        if (!isRecord(r)) return [id, r];
         const { recovered: _unknownInV4, ...rest } = r;
-        out[id] = rest;
-      }
-      return out;
+        return [id, rest];
+      }));
     };
     state = { ...state, plans: strip(state.plans), buckets: strip(state.buckets) };
     version = 5;
@@ -502,11 +497,14 @@ export function reducer(state, action) {
     }
     case 'IMPORT_PLAN': {
       // payload is already transformed (fresh ids, rewired refs). Merge additively.
-      const { plan, buckets, tasks, members, labels } = action.payload;
+      const { plan, buckets, tasks, members, labels, priorities = [] } = action.payload;
       const newBuckets = { ...state.buckets };
       buckets.forEach(b => { newBuckets[b.id] = b; });
       const newTasks = { ...state.tasks };
-      tasks.forEach(t => { newTasks[t.id] = t; });
+      const newPriorities = { ...state.priorities };
+      priorities.forEach(p => { newPriorities[p.id] = p; });
+      const fallbackPriority = Object.values(newPriorities).sort((a, b) => a.order - b.order)[0]?.id;
+      tasks.forEach(t => { newTasks[t.id] = { ...t, priority: Object.hasOwn(newPriorities, t.priority) ? t.priority : fallbackPriority }; });
       const newMembers = { ...state.members };
       members.forEach(m => { newMembers[m.id] = m; });
       const newLabels = { ...state.labels };
@@ -518,6 +516,7 @@ export function reducer(state, action) {
         tasks: newTasks,
         members: newMembers,
         labels: newLabels,
+        priorities: newPriorities,
         currentPlanId: plan.id,
         currentView: 'board',
       };
@@ -540,6 +539,15 @@ const UI_KEYS = ['currentPlanId', 'currentView', 'filters', 'darkMode', 'sidebar
 function restoreContent(snapshot, current) {
   const merged = { ...snapshot };
   UI_KEYS.forEach(k => { merged[k] = current[k]; });
+  // Keep navigation/filter choices, but an undone create can remove the very
+  // entity a current filter selects. A dangling selection would hide every task
+  // without a remaining control that can identify that deleted entity.
+  for (const [field, slice] of [['priorities', 'priorities'], ['assigneeIds', 'members'], ['labelIds', 'labels']]) {
+    const selected = merged.filters?.[field];
+    if (!Array.isArray(selected)) continue;
+    const valid = selected.filter(id => (field === 'assigneeIds' && id === null) || Object.hasOwn(merged[slice] || {}, id));
+    if (valid.length !== selected.length) merged.filters = { ...merged.filters, [field]: valid };
+  }
   if (merged.currentPlanId && !merged.plans[merged.currentPlanId]) {
     merged.currentPlanId =
       (snapshot.currentPlanId && merged.plans[snapshot.currentPlanId]) ? snapshot.currentPlanId
@@ -828,9 +836,9 @@ export function PlannerProvider({ children }) {
   // One pass over all tasks per tasks-change, instead of O(plans × tasks)
   // filtering per sidebar row per render.
   const statsByPlan = useMemo(() => {
-    const byPlan = {};
+    const byPlan = Object.create(null);
     for (const t of Object.values(state.tasks)) (byPlan[t.planId] ||= []).push(t);
-    const map = {};
+    const map = Object.create(null);
     for (const [pid, ts] of Object.entries(byPlan)) map[pid] = computePlanStats(ts);
     return map;
   }, [state.tasks]);
