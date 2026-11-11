@@ -6,6 +6,9 @@ export default defineConfig({
   cacheDir: '.vite',
   plugins: [react()],
   test: {
+    // jsdom and axe are CPU-heavy; unbounded workers can starve otherwise
+    // healthy interaction tests past their unchanged five-second limit.
+    maxWorkers: 2,
     exclude: ['e2e/**', 'node_modules/**', 'dist/**', '.vite/**', 'playwright-report/**', 'test-results/**'],
     environment: 'jsdom',
     globals: true,

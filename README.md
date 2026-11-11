@@ -8,6 +8,17 @@ undo/redo, and per-plan / whole-workspace export-import. State is local-first
 The persisted shape, migration guarantees, and how damaged backups are repaired
 are documented in [docs/data-schema.md](docs/data-schema.md).
 
+Schedule's month/year heading opens the same date-picker controls used by task
+dates: choose a year and month directly, or use the arrows and Today. Changing
+the displayed month does not change task dates.
+
+Gantt bars have separate start/due-date handles. Drag an edge to resize the
+duration in whole days; drag the middle with a mouse to move both dates. Edge
+handles also accept touch and Left/Right arrow keys (Shift adjusts a week).
+The minimum duration is one day, including both endpoints. Escape cancels a
+gesture, and a completed drag is one undoable edit. Due-only milestones can
+still be moved; add a start date in the task editor to give one a duration.
+
 ## Development
 
 ```bash
