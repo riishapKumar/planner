@@ -1,11 +1,12 @@
 # Phase 0 entry gates for Phase 1
 
-Status: readiness checklist for the current session, 10 November 2026. These
-are the lead developer's session defaults and required evidence, not a claim
-of previously approved product policy or completed acceptance. The historical
+Status: local corrections verified on 11 November 2026. These are the lead
+developer's session defaults and required evidence, not a claim of previously
+approved product policy or completed merged-main acceptance. The historical
 [bug audit](phase0-audit.md), original PR #17 records and their actual failed,
 flaky and passing results remain intact. This document does not declare a
-final head ready, approve a merge, or invent replacement test counts.
+published head ready or approve a merge. Publication checks and approval are
+separate gates below.
 
 Shared-workspace implementation starts only after the local data-safety gates,
 verification, review, explicit user merge approval and resulting-main checks.
@@ -18,37 +19,37 @@ The audit demonstrated that an exclusive Web Lock can be granted before a
 Chromium renderer's localStorage cache reflects the predecessor's save.
 The correction must establish a canonical head and an acknowledged handoff;
 delays, extra retries and a late storage event alone cannot prove freshness.
-The session-selected contract below is under implementation/verification;
-completion must be established from the integrated code and actual tests.
+The session-selected contract below is implemented and locally verified;
+exact published-head CI and resulting-main acceptance remain separate.
 
-- [ ] IndexedDB is the canonical local repository. A transaction establishes
+- [x] IndexedDB is the canonical local repository. A transaction establishes
   the current head and ownership-session record; a localStorage mirror or
   renderer cache is not canonical authority after repository initialization.
-- [ ] While holding the native Web Lock, commit a durable open-session fence
+- [x] While holding the native Web Lock, commit a durable open-session fence
   **before `canEdit` becomes true**. If repository access or this transaction
   fails, remain read-only with reachable status/export.
-- [ ] A successor checks the durable predecessor fence before accepting edits
+- [x] A successor checks the durable predecessor fence before accepting edits
   or writes. It must not load an older head and autosave it while waiting for
   the predecessor's final content.
-- [ ] Capture the closing owner's latest draft-aware snapshot synchronously
+- [x] Capture the closing owner's latest draft-aware snapshot synchronously
   as an immutable final journal. Validate its predecessor/session identity,
   base and sequence before using it. Repeated lifecycle events cannot mutate
   an already finalized journal into different content.
-- [ ] Transactionally consume the validated final journal/seal into the
+- [x] Transactionally consume the validated final journal/seal into the
   canonical head and resolve the predecessor fence. A successor must not edit
   until that transaction succeeds; merely seeing a journal is insufficient.
-- [ ] A pending checkpoint is explicitly `final: false` and cannot seal an
+- [x] A pending checkpoint is explicitly `final: false` and cannot seal an
   ownership session. Exercise journal writes/capacity checks while the owner
   is active, before relying on close/pagehide, and surface failure with export.
   A capacity check does not guarantee a later write cannot fail.
-- [ ] Missing, stale, partial, invalid or mismatched final proof fails closed.
+- [x] Missing, stale, partial, invalid or mismatched final proof fails closed.
   Preserve canonical content and raw recovery evidence; provide export and an
   explicitly confirmed manual recovery/archive path. Never clear an unresolved
   fence because a timeout elapsed or replace unreadable content with seed data.
-- [ ] Recovery/discard decisions archive relevant evidence and explain any
+- [x] Recovery/discard decisions archive relevant evidence and explain any
   unrecoverable edits. Do not promise recovery of bytes that were never saved.
   Failed writes, terminated tabs and unavailable storage remain tested limits.
-- [ ] Legacy local data is imported deliberately without overwriting it; after
+- [x] Legacy local data is imported deliberately without overwriting it; after
   initialization, stale legacy clients or mirror writes cannot replace the
   canonical head. Older pre-upgrade tabs must close/reload.
 
@@ -70,24 +71,24 @@ The session-selected correction adds `recurrenceProcessed`, a durable boolean,
 to canonical task schema **6**. It records whether the current occurrence has
 already consumed its recurrence action; it is not inferred from title/date.
 
-- [ ] First completion with active recurrence consumes the occurrence and sets the marker, including
+- [x] First completion with active recurrence consumes the occurrence and sets the marker, including
   when an end condition prevents a successor. Repeated completion cannot create
   another successor for that occurrence.
-- [ ] Manually reopening an occurrence does not reset the marker or restart
+- [x] Manually reopening an occurrence does not reset the marker or restart
   recurrence. A generated successor starts with its own unprocessed marker.
-- [ ] Undo restores the prior task map and marker as one operation, so undoing
+- [x] Undo restores the prior task map and marker as one operation, so undoing
   first completion can remove its successor and undo consumption together.
-- [ ] Explicit duplication creates a new occurrence with a new identity and
+- [x] Explicit duplication creates a new occurrence with a new identity and
   unprocessed marker. Export/import preserves a processed occurrence; importing
   or reopening must not silently reset consumption.
-- [ ] Add a forward v5→v6 migration without rewriting older migration steps.
+- [x] Add a forward v5→v6 migration without rewriting older migration steps.
   Legacy completed recurring tasks become processed; legacy incomplete tasks
   become unprocessed. Document the unavoidable ambiguity of legacy tasks that
   were completed and later reopened: their missing historical consumption data
   cannot be reconstructed reliably. Completing such a migrated incomplete task
   may generate a successor despite a historical successor already existing;
   this migration does not claim to deduplicate that unknown history.
-- [ ] Cover completion/reopening/recompletion, end conditions, successor
+- [x] Cover completion/reopening/recompletion, end conditions, successor
   deletion, duplication, transfer, migration, malformed markers, reload and
   grouped undo/redo. Verify both model behavior and real UI flows.
 
@@ -96,12 +97,12 @@ acceptable substitute for occurrence identity/consumption semantics.
 
 ## Gate C — integrated evidence, approval and verified main
 
-- [ ] Update current schema/architecture documentation to match the actual
+- [x] Update current schema/architecture documentation to match the actual
   integrated implementation, while preserving historical audit reports.
-- [ ] Run required clean-install, zero-warning lint, production build, full
+- [x] Run required clean-install, zero-warning lint, production build, full
   Vitest and dependency checks at the integrated review head. Record actual
   counts and failures; previous counts are not acceptance for changed code.
-- [ ] Run Chromium and WebKit regression matrices in both themes and supported
+- [x] Run Chromium and WebKit regression matrices in both themes and supported
   widths, including persistence/recovery, focused drafts, recurrence, imports,
   keyboard/touch, Schedule/Gantt, real Chromium BFCache and native desktop zoom.
   Keep browser-specific skips and device emulation labeled accurately.
@@ -113,9 +114,47 @@ acceptable substitute for occurrence identity/consumption semantics.
   verify the resulting main with required local/CI gates and approved-head
   ancestry. Only that evidence can establish readiness to start Phase 1.
 
-Implementation status, exact SHAs, final counts, CI links and decisions about
-residuals are intentionally pending the integrating developer's actual results.
-This document itself changes no runtime behavior or persistence format.
+### Local integrated evidence
+
+The final browser matrix ran in a clean verification worktree at
+`bc9f3dc04c0c0c15ef16174de3e06f8a19c9ecd5`, with a separate fresh `npm ci`,
+Node 24.16.0 and npm 11.13.0. Its ignored runner changes only the local preview
+port and report paths; test bounds and assertions match the tracked runner.
+
+| Gate | Actual result |
+| --- | --- |
+| Clean install and dependency checks | 435 packages added; 436 audited during install; production and full `npm audit` each report zero vulnerabilities |
+| Lint and production build | Zero-warning lint passes; production build passes without a bundler warning |
+| Vitest | 1,028 passed in 53 files; zero failures or skipped tests |
+| Chromium, both themes and desktop/phone | 290 passed, 22 documented mode skips; zero failures, flakes or retries |
+| WebKit, both themes and desktop/phone | 264 passed, 48 documented mode skips; zero failures, flakes or retries |
+| Complete browser matrix | 554 passed / 70 skipped / 624 cases; two workers, retries disabled |
+
+Skips are explicit engine/viewport applicability: desktop mouse and native zoom,
+phone drawer/touch/agenda, Chromium CDP input, and Chromium-specific real BFCache.
+They are not suppressed defect cases. Emulated phone contexts do not establish
+physical-device acceptance. The final pass includes focused drafts, imports,
+unseen final-journal recovery, recurrence, Schedule/Gantt, native desktop zoom
+and real Chromium BFCache.
+
+Independent supporting evidence includes 40/40 instrumented successful real
+Chromium BFCache handoffs at the persistence implementation head `1c721a4`,
+with retries disabled. Each proves final-journal identity, canonical transaction
+completion, and only then successor editing. This is scoped protocol evidence,
+not a substitute for the full integrated matrix above.
+
+Earlier integration attempts remain retained: Chromium had 282 passes, 22 skips
+and 8 failures from obsolete localStorage-based BFCache fixtures; WebKit had
+260 passes, 48 skips and 4 failures from a close helper that returned before
+the two documents terminated. The corrected fixtures assert canonical storage
+and actual document closure. No runtime change, retry increase, expected-failure
+annotation or new skip was used to clear those failures.
+
+The final delivery handoff and [PR #19](https://github.com/riishapKumar/planner/pull/19)
+record the published SHA, exact-head CI runs/artifacts and actual retry attempts.
+Documentation-only follow-ups do not replace those CI checks. Explicit approval
+of that published head and verification of the merged main are still required.
+Physical-device limitations and legacy-v5 recurrence ambiguity remain recorded.
 
 ## Mobile release evidence and UX follow-ups
 
