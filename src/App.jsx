@@ -286,6 +286,7 @@ function AppInner() {
         <div role="status" aria-label="Read-only workspace" className="flex-shrink-0 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 p-3 text-sm">
           <p>{ownership === 'pending' ? 'Checking workspace ownership and saved data. Editing is unavailable until both are verified.' : ownership === 'readonly' ? 'Read-only workspace. Another tab is editing. This tab will load the latest saved workspace when editing becomes available.' : ownership === 'recovering' ? 'Read-only workspace. The previous tab has not confirmed its final edits.' : storageProblem ? 'Read-only workspace. Saved data could not be verified.' : 'Read-only workspace. Safe browser coordination is unavailable. Use a browser with Web Locks on localhost or HTTPS to edit.'}</p>
           <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="mt-2 underline font-semibold">Export workspace backup</button>
+          <button onClick={() => { const raw = readSetting('planner_v1'); if (raw !== null) downloadRawBackup(raw); else toast('Legacy raw data is unavailable.', 'error'); }} className="mt-2 ml-4 underline font-semibold">Export legacy raw data</button>
         </div>
       )}
       {storageProblem && (

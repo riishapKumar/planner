@@ -550,19 +550,21 @@ export function PlannerProvider({ children }) {
   const liveWriter = useCallback(() => !!leaseRef.current?.ownsLock && !!sessionRef.current && !blockedRef.current && recoveryRef.current === null, []);
   const updateSaveFailure = useCallback(() => setSaveFailed(failuresRef.current.checkpoint || failuresRef.current.commit), []);
   const retainUnsaved = useCallback(snapshot => {
-    setUnsavedWorkspaces(previous => previous.includes(snapshot) ? previous : [...previous, snapshot]);
+    setUnsavedWorkspaces(previous => previous.some(value => value === snapshot || JSON.stringify(value) === JSON.stringify(snapshot)) ? previous : [...previous, snapshot]);
   }, []);
   const adoptRecoveries = useCallback(rows => {
     for (const row of rows || []) {
       if (recoveredIdsRef.current.has(row.id)) continue;
       recoveredIdsRef.current.add(row.id);
       if (row.kind === 'legacy-source') continue;
-      let wrapper = row.wrapper;
-      if (!wrapper && row.raw) {
-        try { const parsed = JSON.parse(row.raw); wrapper = parsed.wrapper || parsed; } catch {}
+      const candidates = [row.wrapper];
+      if (row.raw) {
+        try { const parsed = JSON.parse(row.raw); candidates.push(parsed.wrapper || parsed); } catch {}
       }
-      const recovered = wrapper && migrate(wrapper, { now: new Date().toISOString() });
-      if (recovered) retainUnsaved(recovered);
+      for (const wrapper of candidates) {
+        const recovered = wrapper && migrate(wrapper, { now: new Date().toISOString() });
+        if (recovered) retainUnsaved(recovered);
+      }
     }
   }, [retainUnsaved]);
   const exposeReleasedConflicts = useCallback((latest, final = false) => {

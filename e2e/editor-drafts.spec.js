@@ -1,4 +1,4 @@
-import { test, expect, boot, openOptions, readDownload } from './fixtures.js';
+import { test, expect, boot, openOptions, readDownload, readStoredWorkspace } from './fixtures.js';
 
 async function openEditor(page, theme) {
   await boot(page, { theme });
@@ -33,7 +33,7 @@ for (const field of ['Task title', 'Description']) {
     await page.goBack({ waitUntil: 'commit' });
     await expect(page.getByRole('textbox', { name: field, exact: true })).toHaveValue(changed);
     const key = field === 'Task title' ? 'title' : 'description';
-    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'][key], key)).toBe(changed);
+    await expect.poll(async () => (await readStoredWorkspace(page)).state.tasks['task-1'][key]).toBe(changed);
   });
 }
 
@@ -41,9 +41,15 @@ test('failed saves expose focused text in a reachable editor backup', async ({ p
   expectedErrors.push(/Planner: failed to save/);
   await openEditor(page, testInfo.project.metadata.theme);
   await page.evaluate(() => {
+    const nativeTransaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function(...args) {
+      const transaction = nativeTransaction.apply(this, args);
+      if (args[1] === 'readwrite') queueMicrotask(() => transaction.abort());
+      return transaction;
+    };
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key === 'planner_v1') throw new DOMException('Deliberate draft quota failure', 'QuotaExceededError');
+      if (key.startsWith('planner_final_v1:')) throw new DOMException('Deliberate draft quota failure', 'QuotaExceededError');
       return original.call(this, key, value);
     };
   });
@@ -58,10 +64,10 @@ test('failed saves expose focused text in a reachable editor backup', async ({ p
   const downloading = page.waitForEvent('download');
   await warning.getByRole('button', { name: 'Export current workspace', exact: true }).click();
   const backup = JSON.parse(await readDownload(await downloading));
-  expect(backup.version).toBe(5);
+  expect(backup.version).toBe(6);
   expect(backup.state.tasks['task-1'].title).toBe('Export the focused title');
   expect(backup.state.tasks['task-1'].description).toBe('Export this still-focused description');
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].description)).toBe('Description 1');
+  expect((await readStoredWorkspace(page)).state.tasks['task-1'].description).toBe('Description 1');
 });
 
 test('text typing commits as one undo group and stale drafts cannot reapply after undo', async ({ page }, testInfo) => {
@@ -75,10 +81,10 @@ test('text typing commits as one undo group and stale drafts cannot reapply afte
   if (await undo.isVisible()) await undo.click();
   else await openOptions(page, 'Undo');
   await expect(page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title)).toBe('Acceptance task 1');
+  await expect.poll(async () => (await readStoredWorkspace(page)).state.tasks['task-1'].title).toBe('Acceptance task 1');
   const redo = page.getByRole('button', { name: 'Redo', exact: true });
   if (await redo.isVisible()) await redo.click();
   else await openOptions(page, 'Redo');
   await expect(page.getByRole('button', { name: 'Open task: One grouped text edit', exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title)).toBe('One grouped text edit');
+  await expect.poll(async () => (await readStoredWorkspace(page)).state.tasks['task-1'].title).toBe('One grouped text edit');
 });

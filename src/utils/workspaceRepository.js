@@ -11,7 +11,7 @@ const id = () => globalThis.crypto.randomUUID();
 const storageDefault = () => { try { return globalThis.localStorage; } catch { return null; } };
 export const finalJournalKey = (workspaceId, token) => `${JOURNAL_PREFIX}${encodeURIComponent(workspaceId)}:${token}`;
 const failure = message => new Error(message);
-const validHead = (head, workspaceId) => head?.id === workspaceId && typeof head.revision === 'string' && head.revision.length > 0 && Number.isSafeInteger(head.generation) && head.generation >= 0 && head.generation < Number.MAX_SAFE_INTEGER && (head.session === null || (typeof head.session === 'string' && head.session.length > 0));
+const validHead = (head, workspaceId) => head?.id === workspaceId && typeof head.revision === 'string' && head.revision.length > 0 && Number.isSafeInteger(head.generation) && head.generation >= 0 && head.generation <= Number.MAX_SAFE_INTEGER && (head.session === null || (typeof head.session === 'string' && head.session.length > 0));
 const validSession = (session, head, workspaceId) => session?.id === head.session && session.token === head.session && session.workspaceId === workspaceId && session.generation === head.generation && typeof session.baseRevision === 'string' && session.baseRevision.length > 0 && Number.isSafeInteger(session.savedSequence) && session.savedSequence >= 0 && session.status === 'open';
 
 export function createWorkspaceRepository({
@@ -145,6 +145,7 @@ export function createWorkspaceRepository({
         let head = request.result;
         const begin = () => {
           if (!isCurrent()) { abort(failure('Workspace acquisition was cancelled.')); return; }
+          if (head.generation >= Number.MAX_SAFE_INTEGER) { done({ status: 'recovery', wrapper: head.wrapper, reason: 'Workspace generation is exhausted. Export recovery data before resetting.' }); return; }
           const session = { id: token, token, workspaceId, generation: head.generation + 1, baseRevision: head.revision, savedSequence: 0, status: 'open' };
           head = { ...head, generation: session.generation, session: token };
           unpublishedSession = { session, sequence: 0, wrapper: head.wrapper, committed: false, cancelled: false };
@@ -183,6 +184,7 @@ export function createWorkspaceRepository({
         const wrapper = validHead(head, workspaceId) ? decode(head.wrapper) : null;
         if (!wrapper) { done({ status: 'recovery', raw: JSON.stringify(head.wrapper), reason: 'The canonical workspace is unreadable or from a newer version.' }); return; }
         head = { ...head, wrapper };
+        if (head.generation >= Number.MAX_SAFE_INTEGER) { done({ status: 'recovery', wrapper: head.wrapper, reason: 'Workspace generation is exhausted. Export recovery data before resetting.' }); return; }
         if (!head.session) { begin(); return; }
         const previousRequest = stores.sessions.get(head.session);
         previousRequest.onsuccess = guard(() => {
@@ -329,7 +331,7 @@ export function createWorkspaceRepository({
           sessionRequest.onsuccess = guard(() => { if (sessionRequest.result) stores.sessions.put({ ...sessionRequest.result, status: 'interrupted', reset: true }); });
         }
         const wrapper = seedWrapper();
-        const head = { id: workspaceId, wrapper, revision: id(), generation: Number.isSafeInteger(previous?.generation) && previous.generation >= 0 && previous.generation < Number.MAX_SAFE_INTEGER ? previous.generation + 1 : 1, session: null };
+        const head = { id: workspaceId, wrapper, revision: id(), generation: Number.isSafeInteger(previous?.generation) && previous.generation >= 0 && previous.generation < Number.MAX_SAFE_INTEGER - 1 ? previous.generation + 1 : 1, session: null };
         stores.heads.put(head);
         done({ ok: true, wrapper, revision: head.revision });
       });
