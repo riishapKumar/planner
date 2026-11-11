@@ -9,6 +9,7 @@ import { getProvider, makeMeeting, DURATION_OPTIONS } from '../../utils/meetings
 import { resolveAttendeeEmails } from '../../utils/meetings/attendees';
 import { downloadIcs } from '../../utils/meetings/ics';
 import { isSafeJoinUrl, detectProvider, providerLabel } from '../../utils/meetings/joinUrl';
+import { getMeetingInterval } from '../../utils/meetings/interval';
 
 const splitStart = (start) => {
   const [date = '', time = ''] = (start || '').split('T');
@@ -53,6 +54,7 @@ export function MeetingSection({ task, members, update }) {
   const { date, time } = splitStart(meeting.start);
   const { missing } = resolveAttendeeEmails(meeting.attendeeIds, members);
   const scheduleAction = provider.schedule(meeting, { members });
+  const interval = getMeetingInterval(meeting);
   const joinable = isSafeJoinUrl(meeting.joinUrl);
   const joinLabel = joinable ? providerLabel(detectProvider(meeting.joinUrl)) : null;
 
@@ -87,12 +89,13 @@ export function MeetingSection({ task, members, update }) {
 
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="flex-1">
-            <DatePicker value={date} onChange={v => setMeeting({ start: `${v || today()}T${time}` })} placeholder="Meeting date" />
+            <DatePicker value={date} onChange={v => setMeeting({ start: v ? `${v}T${time}` : null })} placeholder="Meeting date" />
           </div>
           <TimePicker
             className="sm:w-32"
             value={time}
-            onChange={v => setMeeting({ start: `${date || today()}T${v}` })}
+            disabled={!date}
+            onChange={v => { if (date) setMeeting({ start: `${date}T${v}` }); }}
             ariaLabel="Meeting time"
           />
           <CustomSelect
@@ -143,6 +146,11 @@ export function MeetingSection({ task, members, update }) {
             This meeting has no date yet — pick one to send the invite or add it to a calendar.
           </p>
         )}
+        {meeting.start && !interval && (
+          <p className="text-[11px] text-amber-700 dark:text-amber-500">
+            This meeting has an invalid date or duration — choose valid values before sending or exporting it.
+          </p>
+        )}
 
         <div className="flex flex-col sm:flex-row gap-2 pt-0.5">
           {scheduleAction?.url && (
@@ -157,7 +165,7 @@ export function MeetingSection({ task, members, update }) {
           )}
           <button
             onClick={() => downloadIcs({ ...meeting, attendeeEmails: resolveAttendeeEmails(meeting.attendeeIds, members).emails })}
-            disabled={!meeting.start}
+            disabled={!interval}
             className="flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
           >
             <CalendarPlus size={14} /> Add to calendar

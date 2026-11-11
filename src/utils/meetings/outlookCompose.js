@@ -1,4 +1,5 @@
-import { addMinutes, format, parseISO } from 'date-fns';
+import { format } from 'date-fns';
+import { getMeetingInterval } from './interval.js';
 
 // Outlook Web's event composer. This replaced the Teams `/l/meeting/new` deep
 // link, which Microsoft retired along with the classic Teams web shell — that
@@ -25,16 +26,16 @@ function encodeParams(params) {
 }
 
 export function buildOutlookComposeUrl({ subject, start, durationMinutes = 30, attendeeEmails = [], content } = {}) {
-  if (!start) return null;
-  const startDate = typeof start === 'string' ? parseISO(start) : start;
-  if (Number.isNaN(startDate?.getTime?.())) return null;
+  const interval = getMeetingInterval({ start, durationMinutes });
+  if (!interval) return null;
+  const { startDate, endDate } = interval;
 
   const query = encodeParams({
     path: '/calendar/action/compose',
     rru: 'addevent',
     subject,
     startdt: toLocalDateTime(startDate),
-    enddt: toLocalDateTime(addMinutes(startDate, durationMinutes)),
+    enddt: toLocalDateTime(endDate),
     body: content,
     to: attendeeEmails.filter(Boolean).join(','),
     online: '1',

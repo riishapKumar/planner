@@ -62,7 +62,26 @@ test('meeting time supports arrow selection and Escape returns focus to its trig
   await page.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].meeting.start)).toBe('2028-02-29T09:15');
+  await trigger.click();
+  await expect(list).toBeFocused();
+  await trigger.click();
+  await expect(list).toHaveCount(0);
+  await trigger.click();
+  await expect(list).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(list).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Duration:/ })).toBeFocused();
+  await trigger.click();
+  await page.keyboard.press('Shift+Tab');
+  await expect(list).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  if (testInfo.project.use.hasTouch) {
+    await trigger.tap();
+    await page.getByRole('option', { name: '9:30 AM', exact: true }).tap();
+    await expect(trigger).toHaveText('9:30 AM');
+    await expect(trigger).toBeFocused();
+  }
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].meeting.start)).toBe(testInfo.project.use.hasTouch ? '2028-02-29T09:30' : '2028-02-29T09:15');
 });
 
 test('an unexportable imported duration stays editable and can be repaired', async ({ page }, testInfo) => {

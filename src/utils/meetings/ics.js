@@ -1,4 +1,4 @@
-import { addMinutes, format, parseISO } from 'date-fns';
+import { getMeetingInterval } from './interval.js';
 
 // RFC 5545 calendar file. This is the fallback that cannot break: it depends on
 // no vendor routing at all and imports into Outlook (desktop and web), Google
@@ -15,14 +15,21 @@ function escapeText(value = '') {
 
 // Content lines are limited to 75 octets; continuations start with one space.
 function foldLine(line) {
-  if (line.length <= 75) return line;
-  const parts = [line.slice(0, 75)];
-  let rest = line.slice(75);
-  while (rest.length > 74) {
-    parts.push(' ' + rest.slice(0, 74));
-    rest = rest.slice(74);
+  const encoder = new TextEncoder();
+  const parts = [];
+  let current = '';
+  let octets = 0;
+  for (const character of line) {
+    const size = encoder.encode(character).length;
+    if (octets + size > 75) {
+      parts.push(current);
+      current = ' ';
+      octets = 1;
+    }
+    current += character;
+    octets += size;
   }
-  if (rest) parts.push(' ' + rest);
+  parts.push(current);
   return parts.join('\r\n');
 }
 
@@ -30,13 +37,15 @@ function foldLine(line) {
 // zones, so instants are written in UTC — the one place that conversion is
 // correct rather than a bug.
 function toUtcStamp(date) {
-  return format(new Date(date.getTime() - date.getTimezoneOffset() * 60000), "yyyyMMdd'T'HHmmss'Z'");
+  // The Date already represents the intended instant. Applying its offset and
+  // then formatting locally shifts it twice outside UTC.
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
 export function buildIcsContent({ id, subject, start, durationMinutes = 30, attendeeEmails = [], content, joinUrl } = {}) {
-  if (!start) return null;
-  const startDate = typeof start === 'string' ? parseISO(start) : start;
-  if (Number.isNaN(startDate?.getTime?.())) return null;
+  const interval = getMeetingInterval({ start, durationMinutes });
+  if (!interval) return null;
+  const { startDate, endDate } = interval;
 
   const description = [content, joinUrl].filter(Boolean).join('\n\n');
   const lines = [
@@ -49,7 +58,7 @@ export function buildIcsContent({ id, subject, start, durationMinutes = 30, atte
     `UID:${id || 'meeting'}@planner.local`,
     `DTSTAMP:${toUtcStamp(new Date())}`,
     `DTSTART:${toUtcStamp(startDate)}`,
-    `DTEND:${toUtcStamp(addMinutes(startDate, durationMinutes))}`,
+    `DTEND:${toUtcStamp(endDate)}`,
     `SUMMARY:${escapeText(subject || 'Meeting')}`,
     ...(description ? [`DESCRIPTION:${escapeText(description)}`] : []),
     ...(joinUrl ? [`LOCATION:${escapeText(joinUrl)}`, `URL:${escapeText(joinUrl)}`] : []),

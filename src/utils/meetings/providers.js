@@ -34,7 +34,7 @@ export const outlookComposeProvider = {
 const REGISTRY = { [outlookComposeProvider.id]: outlookComposeProvider };
 
 export function getProvider(id = 'teams') {
-  return REGISTRY[id] ?? outlookComposeProvider;
+  return Object.hasOwn(REGISTRY, id) ? REGISTRY[id] : outlookComposeProvider;
 }
 
 export const DURATION_OPTIONS = [15, 30, 45, 60, 90];
