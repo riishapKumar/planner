@@ -6,15 +6,24 @@ This is a subsequent audit and correction branch, `phase-0/bug-hunt`. Its fixes
 require review before merging. Phase 1/backend/authentication/tenancy/billing
 work has not started.
 
+During this audit, [PR #18](https://github.com/riishapKumar/planner/pull/18)
+landed on main `2f0907314860f32ef3e11fd81f0be8200537d8bb`. A normal merge
+(`6342516`) brings its Schedule month picker, Gantt resize handles, cancellation,
+tooltip/invalidation behavior and bounded Vitest workers into this branch. The
+single Gantt conflict was resolved by retaining those features and the audit's
+focus/filter/own-key corrections, with one shared drag-cancellation hook.
+Full checks are repeated after that integration; prior results are labelled.
+
 The user requested a broad search for Phase 0 bugs. This audit reruns existing
 gates and adds adversarial workflows where the old suite had blind spots. It
 does not claim to establish that every possible bug has been found.
 
 ## Scope and preservation
 
-The original checkout has active, uncommitted work on
+At the start, the original checkout had active, uncommitted work on
 `codex/schedule-picker-gantt-resize`, including month-picker/Gantt-resize changes
-and its own development/preview servers. It was inspected read-only. The audit
+and its own development/preview servers. That work subsequently landed through
+PR #18. The checkout was inspected read-only by this audit. The audit
 uses isolated worktrees from the merged baseline; no existing checkout,
 untracked file, branch or running feature server was overwritten or removed.
 
@@ -66,9 +75,11 @@ before-fix traces/screenshots were retained before their respective fixes.
 | Fresh `npm ci` | Passed, before starting audit previews |
 | Lint | Passed, zero warnings |
 | Production build | Passed |
-| Vitest | 928 passed / 46 files, `--maxWorkers=2` |
+| Vitest before PR #18 integration | 928 passed / 46 files, `--maxWorkers=2` |
 | Full Chromium before PR #18 integration | 262 passed / 18 mode skips; zero failures, flaky results or retries |
-| Full WebKit | Pending final combined run |
+| Full WebKit before PR #18 integration | 238 passed / 42 mode skips; zero failures, flaky results or retries |
+| Vitest after PR #18 integration | 946 passed / 48 files, normal `npm run test:run` with inherited two-worker configuration |
+| Full Chromium / WebKit after PR #18 integration | Actual final run counts and attempt records are recorded in the audit PR and handoff before review |
 | Production `npm audit` | Zero findings |
 | Full `npm audit` | Zero findings |
 | CI | Actual pushed-head report linked in the audit PR after verification |
