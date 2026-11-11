@@ -686,6 +686,7 @@ export function PlannerProvider({ children }) {
     let bootstrapRun = null;
     let queuedHint;
     let token;
+    let waitedForOwner = false;
     const current = expected => !disposed && epoch === expected && !!leaseRef.current?.ownsLock;
     const applyResult = (result, expected) => {
       if (!current(expected)) {
@@ -693,6 +694,7 @@ export function PlannerProvider({ children }) {
         return;
       }
       adoptRecoveries(result.recoveries);
+      if (!result.wrapper) exposeReleasedConflicts(null);
       if (result.wrapper) {
         exposeReleasedConflicts(result.wrapper.state, result.status === 'ready');
         taskDraftsRef.current.clear();
@@ -729,7 +731,7 @@ export function PlannerProvider({ children }) {
       bootstrapRun = run;
       const journalHint = queuedHint; queuedHint = null;
       try {
-        const result = await repository.acquire({ token, isCurrent: () => current(expected), journalHint });
+        const result = await repository.acquire({ token, isCurrent: () => current(expected), journalHint, allowLegacyInitialization: !waitedForOwner });
         applyResult(result, expected);
       } catch (error) {
         if (current(expected)) {
@@ -750,9 +752,11 @@ export function PlannerProvider({ children }) {
         if (disposed || epoch !== expected || leaseRef.current?.ownsLock) return;
         adoptRecoveries(loaded.recoveries);
         if (loaded.wrapper) {
+          recoveryRef.current = null; setRecoveryRaw(null); setStorageProblem(null); setSaveFailed(false);
           exposeReleasedConflicts(loaded.wrapper.state);
           applyAction({ type: 'LOAD_WORKSPACE', payload: loaded.wrapper.state });
         }
+        if (!loaded.wrapper) exposeReleasedConflicts(null);
         if (loaded.status === 'recovery') setStorageProblem('Stored workspace records need recovery. Export stored data and reload.');
       } catch {
         if (!disposed && epoch === expected && !leaseRef.current?.ownsLock) {
@@ -771,7 +775,7 @@ export function PlannerProvider({ children }) {
         onAcquire: async () => { await Promise.resolve(); setCanReset(true); await bootstrap(); },
         onStatus: status => {
           if (status === 'writer') { if (sessionRef.current && !blockedRef.current) setOwnership('writer'); }
-          else { setOwnership(status); if (status === 'readonly' || status === 'unsupported' || status === 'unavailable') void readerRefresh(); }
+          else { if (status === 'readonly') waitedForOwner = true; setOwnership(status); if (status === 'readonly' || status === 'unsupported' || status === 'unavailable') void readerRefresh(); }
         },
       });
     };
@@ -799,6 +803,7 @@ export function PlannerProvider({ children }) {
     const onStorage = event => {
       if (event.key?.startsWith(JOURNAL_PREFIX)) {
         const hint = { key: event.key, raw: event.newValue };
+        queuedHint = hint;
         if (leaseRef.current?.ownsLock && !sessionRef.current) void bootstrap(hint);
         else void repository.archiveJournal(hint).then(() => leaseRef.current?.ownsLock ? repository.read().then(value => adoptRecoveries(value.recoveries)) : readerRefresh()).catch(() => {});
       } else if (event.key === WORKSPACE_NOTICE) {

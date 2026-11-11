@@ -40,7 +40,11 @@ function AppInner() {
   const [labelsOpen, setLabelsOpen] = useState(false);
   const [prioritiesOpen, setPrioritiesOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [remindersOn, setRemindersOn] = useState(() => readSetting('planner_reminders') === '1');
+  const [remindersOn, setRemindersOn] = useState(false);
+  const remindersLoadedRef = useRef(false);
+  useEffect(() => {
+    if (canEdit && !remindersLoadedRef.current) { remindersLoadedRef.current = true; setRemindersOn(readSetting('planner_reminders') === '1'); }
+  }, [canEdit]);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [recoverConfirmOpen, setRecoverConfirmOpen] = useState(false);
   const { toasts, addToast, removeToast } = useToast();

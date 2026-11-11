@@ -143,4 +143,44 @@ describe('transactional workspace authority and handoff fence', () => {
     expect(h.storage.getItem(finalJournalKey(DEFAULT_WORKSPACE, 'A'))).not.toBeNull();
     const next = await h.make().acquire({ token: 'B' }); expect(next.status).toBe('ready'); expect(next.wrapper.state.title).toBe('Seed');
   });
+  it('blocks same-workspace orphan journals, while keeping other workspaces isolated', async () => {
+    const h = harness(); const key = finalJournalKey(DEFAULT_WORKSPACE, 'lost-session'); h.storage.setItem(key, '{unknown final bytes');
+    const blocked = await h.make().acquire({ token: 'A' }); expect(blocked.status).toBe('recovery');
+    expect(blocked.recoveries.some(copy => copy.raw === '{unknown final bytes')).toBe(true);
+    const other = h.make({ workspaceId: 'other-workspace' }); const started = await other.acquire({ token: 'B' });
+    expect(started.status).toBe('ready'); expect((await other.exportStored()).journals).toEqual([]);
+    other.finishSync({ session: started.session, sequence: 0, wrapper: started.wrapper });
+  });
+
+  it.each(['broken', Number.MAX_SAFE_INTEGER])('blocks malformed/exhausted head generation %s and preserves original metadata through reset', async generation => {
+    const h = harness(); const repo = h.make(); const db = await repo.open();
+    await new Promise((resolve, reject) => { const tx = db.transaction('heads', 'readwrite'); tx.objectStore('heads').put({ id: DEFAULT_WORKSPACE, wrapper: wrapper('Original'), revision: 'head', generation, session: null }); tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+    expect((await repo.acquire({ token: 'A' })).status).toBe('recovery');
+    await repo.reset(); const fixed = await repo.acquire({ token: 'B' }); expect(fixed.status).toBe('ready');
+    expect((await repo.exportStored()).recoveries.some(copy => copy.head?.generation === generation)).toBe(true);
+    repo.finishSync({ session: fixed.session, sequence: 0, wrapper: fixed.wrapper });
+  });
+
+  it('refuses unsafe mixed-version initialization after waiting on an owner without a durable head', async () => {
+    const h = harness(); const raw = JSON.stringify(wrapper('Legacy bytes')); h.storage.setItem('planner_v1', raw);
+    const repo = h.make(); const get = vi.spyOn(h.storage, 'getItem');
+    const result = await repo.acquire({ token: 'B', allowLegacyInitialization: false });
+    expect(result.status).toBe('recovery'); expect(result.reason).toMatch(/older Planner tabs/i); expect(get).not.toHaveBeenCalled();
+    expect((await repo.read()).wrapper).toBeNull(); expect(h.storage.getItem('planner_v1')).toBe(raw); repo.close();
+  });
+
+  it('stores validated canonical output rather than the unrepaired commit argument', async () => {
+    const h = harness(); const repo = h.make({ parseWrapper: value => value?.version === 6 && typeof value.state?.title === 'string' ? wrapper(value.state.title.trim()) : null });
+    const first = await repo.acquire({ token: 'A' });
+    await repo.commit({ session: first.session, sequence: 1, expectedHeadRevision: first.headRevision, wrapper: wrapper('  Trimmed canonical  ') });
+    expect((await repo.read()).wrapper.state.title).toBe('Trimmed canonical'); repo.close();
+  });
+
+  it('cannot commit an ended session even before another client acquires', async () => {
+    const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
+    a.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('Final X') });
+    await expect(a.commit({ session: first.session, sequence: 2, expectedHeadRevision: first.headRevision, wrapper: wrapper('Late Y') })).rejects.toThrow(/ended/i);
+    const b = h.make(); const next = await b.acquire({ token: 'B' }); expect(next.wrapper.state.title).toBe('Final X'); b.close();
+  });
+
 });

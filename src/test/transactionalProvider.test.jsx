@@ -1,10 +1,43 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { useEffect } from 'react';
+import { PlannerProvider, usePlanner, createPlannerRepository } from '../context/PlannerContext';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import App from '../App';
 import { generateSeedData } from '../utils/seed';
 import { readStoredWorkspace } from './workspaceStorage';
 
+let planner;
+function Probe() { const value = usePlanner(); useEffect(() => { planner = value; }, [value]); return null; }
+
 describe('transactional provider smoke', () => {
+  it('keeps a released focused draft exportable when reader reload returns an invalid canonical head', async () => {
+    const generated = generateSeedData(); const state = { ...generated.state, currentPlanId: generated.firstPlanId };
+    const task = Object.values(state.tasks)[0]; task.title = 'Original';
+    localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state }));
+    const view = render(<PlannerProvider><Probe /></PlannerProvider>);
+    await waitFor(() => expect(planner.canEdit).toBe(true));
+    act(() => { planner.stageTaskDraft(task.id, 'title', 'Released focused X'); window.dispatchEvent(new Event('pagehide')); });
+    const other = createPlannerRepository(); let release; let ready;
+    const granted = new Promise(resolve => { ready = resolve; });
+    navigator.locks.request('planner-workspace-writer-v1', { mode: 'exclusive' }, async () => {
+      await other.acquire({ token: 'other-reader-regression' }); ready();
+      return new Promise(resolve => { release = resolve; });
+    });
+    await act(async () => { await granted; });
+    try {
+      const db = await other.open();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('heads', 'readwrite'); const store = tx.objectStore('heads'); const get = store.get('local-default');
+        get.onsuccess = () => store.put({ ...get.result, wrapper: { version: 999, state: {} } });
+        tx.oncomplete = resolve; tx.onabort = () => reject(tx.error);
+      });
+      const event = new Event('pageshow'); Object.defineProperty(event, 'persisted', { value: true });
+      act(() => window.dispatchEvent(event));
+      await waitFor(() => expect(planner.storageProblem).toMatch(/recovery/i));
+      expect(planner.canEdit).toBe(false);
+      expect(planner.unsavedWorkspaces.some(snapshot => snapshot.tasks[task.id]?.title === 'Released focused X')).toBe(true);
+    } finally { view.unmount(); await act(async () => { release(); await other.close(); }); }
+  });
   it('opens legacy data under the fence, captures focused text, and restores it after release', async () => {
     const generated = generateSeedData(); const state = { ...generated.state, currentPlanId: generated.firstPlanId };
     const task = Object.values(state.tasks)[0]; task.title = 'Persistence smoke';

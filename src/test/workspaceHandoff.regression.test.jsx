@@ -1,73 +1,58 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { useEffect } from 'react';
-import { act, render } from '@testing-library/react';
-import { PlannerProvider, usePlanner } from '../context/PlannerContext';
+import { act, render, waitFor } from '@testing-library/react';
+import { PlannerProvider, usePlanner, createPlannerRepository, SCHEMA_VERSION } from '../context/PlannerContext';
 import { generateSeedData } from '../utils/seed';
+import { readStoredWorkspace } from './workspaceStorage';
 
-// Known P1 at eb6deb1. The cache ordering is not hypothetical: instrumented
-// real Chromium handoffs recorded A setItem(X) succeeding before release,
-// B acquiring and reading OLD, then the storage event X arriving afterward.
-// Keep this regression red until persistence has a defensible freshness contract.
+// Original eb6 regression/evidence is retained in project history. This now
+// models both upgraded clients: native ownership alone is never edit permission;
+// a missing final witness behind a durable open session keeps B read-only.
 let planner;
-function Probe() {
-  const value = usePlanner();
-  useEffect(() => { planner = value; }, [value]);
-  return null;
-}
-
+function Probe() { const value = usePlanner(); useEffect(() => { planner = value; }, [value]); return null; }
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
-
-function seed() {
-  const { state, firstPlanId } = generateSeedData();
-  state.currentPlanId = firstPlanId;
-  const taskId = Object.keys(state.tasks)[0];
-  state.tasks[taskId].title = 'OLD cached title';
-  const oldRaw = JSON.stringify({ version: 5, state });
-  const nextState = { ...state, tasks: { ...state.tasks, [taskId]: { ...state.tasks[taskId], title: 'X saved by predecessor' } } };
-  const nextRaw = JSON.stringify({ version: 5, state: nextState });
-  localStorage.setItem('planner_v1', oldRaw);
-  return { taskId, oldRaw, nextRaw };
-}
-
-function notify(oldValue, newValue) {
-  window.dispatchEvent(new StorageEvent('storage', { key: 'planner_v1', oldValue, newValue }));
-}
 
 describe('workspace handoff persistence regression', () => {
   it.each([
     ['cache propagation before lock grant (control)', false],
-    ['lock grant before cache propagation (known P1)', true],
+    ['lock grant before cache propagation (original P1 ordering)', true],
   ])('keeps the predecessor saved text with %s', async (_order, staleCache) => {
-    vi.useFakeTimers();
-    const { taskId, oldRaw, nextRaw } = seed();
-    let releasePredecessor;
-    navigator.locks.request('planner-workspace-writer-v1', { mode: 'exclusive' }, () => new Promise(resolve => { releasePredecessor = resolve; }));
+    const generated = generateSeedData(); const state = { ...generated.state, currentPlanId: generated.firstPlanId };
+    const taskId = Object.keys(state.tasks)[0]; state.tasks[taskId].title = 'OLD cached title';
+    localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state }));
+    const predecessor = createPlannerRepository(); let first; let release; let ready;
+    const granted = new Promise(resolve => { ready = resolve; });
+    navigator.locks.request('planner-workspace-writer-v1', { mode: 'exclusive' }, async () => {
+      first = await predecessor.acquire({ token: 'predecessor-A' }); ready();
+      return new Promise(resolve => { release = resolve; });
+    });
+    await granted;
     const view = render(<PlannerProvider><Probe /></PlannerProvider>);
     try {
-      expect(planner.canEdit).toBe(false);
-      // A persists X before releasing the exclusive lease. Only
-      // B's cached getItem result is delayed; the underlying stored bytes are X.
-      localStorage.setItem('planner_v1', nextRaw);
+      await waitFor(() => expect(planner.ownership).toBe('readonly'));
+      const finalState = { ...first.wrapper.state, tasks: { ...first.wrapper.state.tasks, [taskId]: { ...first.wrapper.state.tasks[taskId], title: 'X saved by predecessor' } } };
+      const final = predecessor.finishSync({ session: first.session, sequence: 1, wrapper: { version: SCHEMA_VERSION, state: finalState } });
+      expect(final.ok).toBe(true);
       const nativeGet = Storage.prototype.getItem;
-      let cachedGet;
+      const cached = staleCache ? vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function(key) { return key === final.key ? null : nativeGet.call(this, key); }) : null;
+      if (!staleCache) act(() => window.dispatchEvent(new StorageEvent('storage', { key: final.key, newValue: final.raw })));
+      await act(async () => { release(); });
       if (staleCache) {
-        cachedGet = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function(key) {
-          return this === localStorage && key === 'planner_v1' ? oldRaw : nativeGet.call(this, key);
-        });
-      } else {
-        act(() => notify(oldRaw, nextRaw));
+        await waitFor(() => expect(planner.ownership).toBe('recovering'));
+        expect(planner.canEdit).toBe(false);
+        act(() => planner.dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, title: 'B cannot overwrite' } }));
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        act(() => vi.advanceTimersByTime(350));
+        vi.useRealTimers();
+        // B has not claimed a session or written its stale snapshot.
+        expect((await readStoredWorkspace()).state.tasks[taskId].title).toBe('OLD cached title');
+        cached.mockRestore();
+        act(() => window.dispatchEvent(new StorageEvent('storage', { key: final.key, newValue: final.raw })));
       }
-      await act(async () => { releasePredecessor(); await Promise.resolve(); });
-      expect(planner.canEdit).toBe(true);
-      expect(planner.state.tasks[taskId].title).toBe(staleCache ? 'OLD cached title' : 'X saved by predecessor');
-      cachedGet?.mockRestore();
-      if (staleCache) act(() => notify(oldRaw, nextRaw));
-      // No user mutation occurs in B. Advance the existing 300ms autosave,
-      // which currently overwrites X with B's stale acquired snapshot.
-      act(() => vi.advanceTimersByTime(350));
-      expect(JSON.parse(localStorage.getItem('planner_v1')).state.tasks[taskId].title).toBe('X saved by predecessor');
-    } finally {
-      view.unmount();
-    }
+      await waitFor(() => expect(planner.canEdit).toBe(true));
+      expect(planner.state.tasks[taskId].title).toBe('X saved by predecessor');
+      expect((await readStoredWorkspace()).state.tasks[taskId].title).toBe('X saved by predecessor');
+      expect(JSON.parse(localStorage.getItem('planner_v1')).state.tasks[taskId].title).toBe('OLD cached title');
+    } finally { view.unmount(); await predecessor.close(); }
   });
 });

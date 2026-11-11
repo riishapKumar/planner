@@ -11,17 +11,23 @@ const id = () => globalThis.crypto.randomUUID();
 const storageDefault = () => { try { return globalThis.localStorage; } catch { return null; } };
 export const finalJournalKey = (workspaceId, token) => `${JOURNAL_PREFIX}${encodeURIComponent(workspaceId)}:${token}`;
 const failure = message => new Error(message);
-const validHead = (head, workspaceId) => head?.id === workspaceId && typeof head.revision === 'string' && head.revision.length > 0 && Number.isSafeInteger(head.generation) && head.generation >= 0 && (head.session === null || (typeof head.session === 'string' && head.session.length > 0));
+const validHead = (head, workspaceId) => head?.id === workspaceId && typeof head.revision === 'string' && head.revision.length > 0 && Number.isSafeInteger(head.generation) && head.generation >= 0 && head.generation < Number.MAX_SAFE_INTEGER && (head.session === null || (typeof head.session === 'string' && head.session.length > 0));
 const validSession = (session, head, workspaceId) => session?.id === head.session && session.token === head.session && session.workspaceId === workspaceId && session.generation === head.generation && typeof session.baseRevision === 'string' && session.baseRevision.length > 0 && Number.isSafeInteger(session.savedSequence) && session.savedSequence >= 0 && session.status === 'open';
 
 export function createWorkspaceRepository({
   indexedDB = globalThis.indexedDB,
-  storage = storageDefault(),
+  storage: providedStorage,
   workspaceId = DEFAULT_WORKSPACE,
   parseWrapper,
   seedWrapper,
   onUnavailable = () => {},
 } = {}) {
+  // Merely constructing a waiting reader must not touch its legacy cache.
+  const storage = providedStorage === undefined ? new Proxy({}, { get: (_target, key) => {
+    const actual = storageDefault();
+    if (!actual) throw failure('Browser recovery storage is unavailable.');
+    const value = actual[key]; return typeof value === 'function' ? value.bind(actual) : value;
+  } }) : providedStorage;
   let connection;
   let opening;
   let openingEpoch = 0;
@@ -54,7 +60,7 @@ export function createWorkspaceRepository({
     if (opening) return opening;
     if (!indexedDB?.open) return Promise.reject(failure('Transactional browser storage is unavailable. Export your data and use a supported browser.'));
     const epoch = ++openingEpoch;
-    opening = new Promise((resolve, reject) => {
+    const requestPromise = new Promise((resolve, reject) => {
       let settled = false;
       const request = indexedDB.open(WORKSPACE_DATABASE, WORKSPACE_STORE_VERSION);
       request.onupgradeneeded = () => {
@@ -68,16 +74,18 @@ export function createWorkspaceRepository({
       request.onsuccess = () => {
         if (settled || epoch !== openingEpoch) { request.result.close(); reject(failure('Storage opening was cancelled.')); return; }
         connection = request.result;
-        connection.onversionchange = () => {
-          connection?.close(); connection = null; opening = null;
-          onUnavailable('Another tab upgraded browser storage. Reload this tab before editing.');
-        };
         const opened = connection;
+        connection.onversionchange = () => {
+          opened.close();
+          if (connection === opened) { connection = null; opening = null; onUnavailable('Another tab upgraded browser storage. Reload this tab before editing.'); }
+        };
         connection.onclose = () => { if (connection === opened) { connection = null; opening = null; } };
         resolve(connection);
       };
-    }).catch(error => { opening = null; throw error; });
-    return opening;
+    });
+    const attempt = requestPromise.catch(error => { if (opening === attempt) opening = null; throw error; });
+    opening = attempt;
+    return attempt;
   };
 
   const transaction = async (mode, work) => {
@@ -128,7 +136,7 @@ export function createWorkspaceRepository({
     return { status: wrapper ? 'ready' : 'recovery', wrapper, headRevision: head.revision, generation: head.generation, session: head.session, raw: wrapper ? null : JSON.stringify(head.wrapper), recoveries: await listRecoveries() };
   };
 
-  const acquire = async ({ token = id(), isCurrent = () => true, journalHint } = {}) => {
+  const acquire = async ({ token = id(), isCurrent = () => true, journalHint, allowLegacyInitialization = true } = {}) => {
     let consumed;
     const result = await transaction('readwrite', (stores, done, guard, abort) => {
       const request = stores.heads.get(workspaceId);
@@ -145,6 +153,7 @@ export function createWorkspaceRepository({
           done({ status: 'ready', wrapper: head.wrapper, headRevision: head.revision, session });
         };
         if (!head) {
+          if (!allowLegacyInitialization) { done({ status: 'recovery', reason: 'An older Planner tab was editing before storage could be upgraded. Close all older Planner tabs, then reload this tab before upgrading.' }); return; }
           let raw;
           try { if (!storage) throw failure('Legacy browser storage is unavailable.'); raw = workspaceId === DEFAULT_WORKSPACE ? storage.getItem(LEGACY_WORKSPACE_KEY) : null; }
           catch (error) { done({ status: 'unavailable', reason: 'Could not read existing browser data. Nothing has been initialized or replaced.', error }); return; }
@@ -313,7 +322,7 @@ export function createWorkspaceRepository({
       const request = stores.heads.get(workspaceId);
       request.onsuccess = guard(() => {
         const previous = request.result;
-        if (previous) archive(stores.recoveries, { kind: 'reset-head', wrapper: previous.wrapper, session: previous.session, reason: 'Workspace retained before explicit reset.' });
+        if (previous) archive(stores.recoveries, { kind: 'reset-head', head: previous, wrapper: previous.wrapper, session: previous.session, reason: 'Workspace retained before explicit reset.' });
         for (const copy of journalCopies) archive(stores.recoveries, { kind: 'reset-raw', ...copy, reason: 'Raw bytes retained before explicit reset.' });
         if (previous?.session) {
           const sessionRequest = stores.sessions.get(previous.session);
