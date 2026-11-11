@@ -50,13 +50,13 @@ for (const [failedSave, readerUnavailable] of [[false, false], [true, false], [f
       };
     });
     await page.goto('/draft-away.html');
-    if (failedSave) {
-      await waiting.getByRole('button', { name: 'Recover last saved workspace', exact: true }).click();
-      await waiting.getByRole('dialog', { name: 'Recover last saved workspace?', exact: true }).getByRole('button', { name: 'Recover saved workspace', exact: true }).click();
-    }
+    // A failed checkpoint falls back to the acknowledged head automatically;
+    // successful checkpoints still transfer the focused text to the new owner.
     await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
 
     const originalTitle = failedSave ? 'Acceptance task 1' : draft;
+    expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe(originalTitle);
+    if (failedSave) expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].description).toBe('Description 1');
     await waiting.getByRole('button', { name: `Open task: ${originalTitle}`, exact: true }).click();
     await waiting.getByRole('textbox', { name: 'Task title', exact: true }).fill('Newer saved title from tab B');
     await waiting.getByRole('textbox', { name: 'Description', exact: true }).fill('Newer saved description from tab B');
@@ -71,7 +71,7 @@ for (const [failedSave, readerUnavailable] of [[false, false], [true, false], [f
     // Recovery must be reachable while the other tab still owns editing. A
     // waiting reader might never acquire the lock during this session.
     const exporting = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export unsaved workspace 1', exact: true }).click();
+    await page.getByRole('button', { name: 'Export copy 1', exact: true }).click();
     const recovered = JSON.parse(await readDownload(await exporting));
     expect(recovered.version).toBe(6);
     expect(recovered.state.tasks['task-1'][failedSave ? 'description' : 'title']).toBe(draft);

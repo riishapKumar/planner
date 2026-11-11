@@ -121,7 +121,7 @@ test('unreadable stored bytes remain intact until raw export and explicit reset 
   expect(await page.evaluate(() => new Promise((resolve, reject) => { const request = indexedDB.open('planner-workspaces', 1); request.onsuccess = () => { const db = request.result; const tx = db.transaction('recoveries', 'readonly'); const rows = tx.objectStore('recoveries').getAll(); rows.onsuccess = () => { resolve(rows.result.some(copy => copy.raw === '{broken workspace')); db.close(); }; tx.onabort = () => reject(tx.error); }; }))).toBe(true);
 });
 
-test('an unseen final journal fences B and survives both predecessor and waiting documents closing', async ({ page, context, expectedErrors }, testInfo) => {
+test('an unseen unacknowledged journal stays exportable without replacing a successor save after both documents close', async ({ page, context, expectedErrors }, testInfo) => {
   expectedErrors.push(/Planner: failed to save/);
   await context.route('**/handoff-away.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Away</title><h1>Away</h1>' }));
   await boot(page, { theme: testInfo.project.metadata.theme });
@@ -135,6 +135,10 @@ test('an unseen final journal fences B and survives both predecessor and waiting
   });
   await waiting.goto('/');
   await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Another tab');
+  const originalTheme = (await readStoredWorkspace(waiting)).state.darkMode;
+  // Nontext actions remain guarded while B is actually a waiting reader.
+  await waiting.evaluate(() => document.querySelector('button[aria-label="Switch to dark mode"], button[aria-label="Switch to light mode"]')?.click());
+  expect((await readStoredWorkspace(waiting)).state.darkMode).toBe(originalTheme);
   // Keep A's most recent text outside its older canonical transaction so this
   // case exercises the synchronous journal, not an already completed autosave.
   await page.evaluate(() => {
@@ -143,14 +147,18 @@ test('an unseen final journal fences B and survives both predecessor and waiting
   });
   await page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Task title', exact: true });
-  await input.fill('A final survives unseen handoff'); await expect(input).toBeFocused();
+  const unacknowledgedTitle = 'A final survives unseen handoff';
+  const acknowledgedTitle = 'B acknowledged after unseen handoff';
+  await input.fill(unacknowledgedTitle); await expect(input).toBeFocused();
   await page.goto('/handoff-away.html');
-  await expect(waiting.getByRole('button', { name: 'Recover last saved workspace', exact: true })).toBeVisible();
-  await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeVisible();
+  // With no readable bridge or acknowledged checkpoint for X, B must use O
+  // automatically. Its subsequent acknowledged Y becomes the durable authority.
+  await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
+  await expect(waiting.getByRole('button', { name: 'Recover last saved workspace', exact: true })).toHaveCount(0);
   expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Acceptance task 1');
-  await waiting.evaluate(() => document.querySelector('button[aria-label="Switch to dark mode"], button[aria-label="Switch to light mode"]')?.click());
-  expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Acceptance task 1');
-  // A already wrote its final journal on navigation; B never became an editor.
+  await renameFirst(waiting, acknowledgedTitle);
+  await expect.poll(() => storedTitle(waiting)).toBe(acknowledgedTitle);
+  // A wrote X only to its optional final bridge, which B cannot inspect.
   // Default close waits for actual termination. runBeforeUnload:true does not.
   await page.close();
   await waiting.close();
@@ -160,6 +168,22 @@ test('an unseen final journal fences B and survives both predecessor and waiting
   expect(closeState.waitingClosed, 'Waiting reader must actually be destroyed before fresh C starts').toBe(true);
   const fresh = await context.newPage(); await fresh.goto('/');
   await expect(fresh.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
-  await expect(fresh.getByRole('button', { name: 'Open task: A final survives unseen handoff', exact: true })).toBeVisible();
-  expect((await readStoredWorkspace(fresh)).state.tasks['task-1'].title).toBe('A final survives unseen handoff');
+  await expect(fresh.getByRole('button', { name: `Open task: ${acknowledgedTitle}`, exact: true })).toBeVisible();
+  expect((await readStoredWorkspace(fresh)).state.tasks['task-1'].title).toBe(acknowledgedTitle);
+  await fresh.reload();
+  await expect(fresh.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
+  expect((await readStoredWorkspace(fresh)).state.tasks['task-1'].title).toBe(acknowledgedTitle);
+  const copies = fresh.getByRole('button', { name: /^Export copy \d+$/ });
+  await expect(copies.first()).toBeVisible();
+  const recoveryTitles = [];
+  for (let index = 0, count = await copies.count(); index < count; index++) {
+    const downloading = fresh.waitForEvent('download');
+    await copies.nth(index).click();
+    const recovered = JSON.parse(await readDownload(await downloading));
+    expect(recovered.version).toBe(6);
+    recoveryTitles.push(recovered.state.tasks['task-1'].title);
+  }
+  expect(recoveryTitles, 'Late unacknowledged X must remain exportable after C reloads').toContain(unacknowledgedTitle);
+  expect((await readStoredWorkspace(fresh)).state.tasks['task-1'].title).toBe(acknowledgedTitle);
+  await testInfo.attach('unseen-handoff-recovery', { body: JSON.stringify({ acknowledgedTitle, unacknowledgedTitle, recoveryTitles }, null, 2), contentType: 'application/json' });
 });

@@ -91,10 +91,11 @@ test('real BFCache restoration keeps failed-release edits exportable while loadi
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Export current workspace', exact: true })).toBeVisible();
   await page.goto('/phase0-away.html');
-  await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeVisible();
-  await waiting.getByRole('button', { name: 'Recover last saved workspace', exact: true }).click();
-  await waiting.getByRole('dialog', { name: 'Recover last saved workspace?', exact: true }).getByRole('button', { name: 'Recover saved workspace', exact: true }).click();
+  // Both A's durable writes and optional bridge failed. B automatically adopts
+  // the acknowledged head; a missing final journal no longer requires a choice.
   await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
+  expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Acceptance task 1');
+  await expect(waiting.getByRole('button', { name: 'Recover last saved workspace', exact: true })).toHaveCount(0);
   await waiting.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }).click();
   await waiting.getByLabel('Task title', { exact: true }).fill('Newer saved task from the second tab');
   await waiting.keyboard.press('Escape');
@@ -105,7 +106,7 @@ test('real BFCache restoration keeps failed-release edits exportable while loadi
   expect(restored.identity).toBe(originalIdentity);
   expect(restored.persisted, 'This must exercise a real cached document, not a fresh load').toBe(true);
   await expect(page.getByRole('status', { name: 'Read-only workspace' })).toContainText('Another tab is editing');
-  const exportCopy = page.getByRole('button', { name: 'Export unsaved workspace 1', exact: true });
+  const exportCopy = page.getByRole('button', { name: 'Export copy 1', exact: true });
   await expect(exportCopy).toBeVisible();
   const downloading = page.waitForEvent('download');
   await exportCopy.click();

@@ -29,6 +29,9 @@ export default defineConfig({
   projects,
   webServer: {
     command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
+    // The insecure-origin regression resolves this test-only hostname to the
+    // loopback-bound preview. Production Vite host permissions stay unchanged.
+    env: { __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: 'planner.test' },
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: false,
     timeout: 30000,
