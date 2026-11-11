@@ -150,8 +150,14 @@ test('an unseen final journal fences B and survives both predecessor and waiting
   expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Acceptance task 1');
   await waiting.evaluate(() => document.querySelector('button[aria-label="Switch to dark mode"], button[aria-label="Switch to light mode"]')?.click());
   expect((await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Acceptance task 1');
-  await page.close({ runBeforeUnload: true });
-  await waiting.close({ runBeforeUnload: true });
+  // A already wrote its final journal on navigation; B never became an editor.
+  // Default close waits for actual termination. runBeforeUnload:true does not.
+  await page.close();
+  await waiting.close();
+  const closeState = { predecessorClosed: page.isClosed(), waitingClosed: waiting.isClosed(), remainingPages: context.pages().map(value => ({ url: value.url(), closed: value.isClosed() })) };
+  await testInfo.attach('unseen-handoff-close-state', { body: JSON.stringify(closeState, null, 2), contentType: 'application/json' });
+  expect(closeState.predecessorClosed, 'Predecessor must actually be destroyed before fresh C starts').toBe(true);
+  expect(closeState.waitingClosed, 'Waiting reader must actually be destroyed before fresh C starts').toBe(true);
   const fresh = await context.newPage(); await fresh.goto('/');
   await expect(fresh.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
   await expect(fresh.getByRole('button', { name: 'Open task: A final survives unseen handoff', exact: true })).toBeVisible();
