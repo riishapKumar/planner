@@ -5,6 +5,7 @@ import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import App from '../App';
 import { generateSeedData } from '../utils/seed';
 import { readStoredWorkspace } from './workspaceStorage';
+import * as backup from '../utils/backup';
 
 let planner;
 function Probe() { const value = usePlanner(); useEffect(() => { planner = value; }, [value]); return null; }
@@ -86,6 +87,33 @@ describe('transactional provider smoke', () => {
     }); });
     expect(screen.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeInTheDocument();
     expect(dialog).not.toBeInTheDocument();
+  });
+
+  it('offers an unseen interrupted final copy for export on healthy startup while preserving the current workspace', async () => {
+    const generated = generateSeedData(); const state = { ...generated.state, currentPlanId: generated.firstPlanId };
+    const taskId = Object.keys(state.tasks)[0]; state.tasks[taskId].title = 'Durable original';
+    localStorage.setItem('planner_v1', JSON.stringify({ version: 5, state }));
+    const a = createPlannerRepository(); const first = await a.acquire({ token: 'closed-A' });
+    const withTitle = (base, title) => ({ ...base, tasks: { ...base.tasks, [taskId]: { ...base.tasks[taskId], title } } });
+    const finalA = a.finishSync({ session: first.session, sequence: 1, wrapper: { version: 6, state: withTitle(first.wrapper.state, 'Unseen final X') } });
+    const storage = {
+      getItem: key => key === finalA.key ? null : localStorage.getItem(key),
+      setItem: (key, raw) => localStorage.setItem(key, raw), removeItem: key => localStorage.removeItem(key), key: index => localStorage.key(index),
+      get length() { return localStorage.length; },
+    };
+    const b = createPlannerRepository({ storage }); const interrupted = await b.acquire({ token: 'closed-B' });
+    await b.resolveInterrupted({ predecessor: interrupted.predecessor }); const second = await b.acquire({ token: 'closed-B' });
+    const current = { version: 6, state: withTitle(second.wrapper.state, 'Current saved Y') };
+    await b.commit({ session: second.session, sequence: 1, expectedHeadRevision: second.headRevision, wrapper: current }); b.finishSync({ session: second.session, sequence: 1, wrapper: current });
+    const download = vi.spyOn(backup, 'downloadBackup').mockImplementation(() => {});
+    const view = render(<App />);
+    try {
+      await waitFor(() => expect(screen.queryByRole('status', { name: 'Read-only workspace', exact: true })).not.toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'Open task: Current saved Y', exact: true })).toBeInTheDocument();
+      for (const button of screen.getAllByRole('button', { name: /Export unsaved workspace/ })) { expect(button.closest('[inert]')).toBeNull(); fireEvent.click(button); }
+      expect(download.mock.calls.some(([snapshot, version]) => snapshot.tasks[taskId].title === 'Unseen final X' && version === 6)).toBe(true);
+      expect((await readStoredWorkspace()).state.tasks[taskId].title).toBe('Current saved Y');
+    } finally { download.mockRestore(); view.unmount(); await a.close(); await b.close(); }
   });
 
 });
