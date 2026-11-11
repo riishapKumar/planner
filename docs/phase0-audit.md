@@ -1,5 +1,13 @@
 # Phase 0 bug audit — 2026-11-10
 
+> Follow-up readiness work: this document preserves the audit at `9f2fc05`,
+> including its open findings and failed/flaky CI. PR #19 now contains the
+> transactional writer-session correction and schema-6 recurrence contract;
+> [current entry gates](phase0-readiness.md) own their integrated verification,
+> review and resulting-main status. Historical "open/no fix" statements below
+> describe that earlier audit head, not the new implementation. Old results are
+> retained and are not substituted for the changed candidate's checks.
+
 Base: main `adcdb902cd3c945623af21e680b15c910b2b29ab`, following the approved
 and verified integration in [PR #17](https://github.com/riishapKumar/planner/pull/17).
 This is a subsequent audit and correction branch, `phase-0/bug-hunt`. Its fixes

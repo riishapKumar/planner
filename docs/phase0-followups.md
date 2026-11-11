@@ -1,6 +1,16 @@
 # Phase 0 decisions and follow-ups
 
-## Status update — 2026-11-10
+## Current correction candidate
+
+The subsequent audit findings now have implementation contracts in PR #19:
+[AUD-COH-01 persistence](phase0-readiness.md#gate-a--aud-coh-01-acknowledged-local-persistence)
+and [AUD-REC-01 recurrence](phase1-recurrence-contract.md). The integrated
+candidate must pass the [entry gates](phase0-readiness.md); its review/merge/main
+verification remains separate from the old audit head's status below. Phase 1's
+shared-workspace decisions are recorded in [its boundary](phase1-shared-workspace.md).
+No backend, shared writes or account membership is delivered by this correction.
+
+## Historical audit status — 2026-11-10
 
 Phase 0 was approved, merged through [PR #17](https://github.com/riishapKumar/planner/pull/17),
 and verified on main `adcdb902`. The [subsequent bug audit](phase0-audit.md)

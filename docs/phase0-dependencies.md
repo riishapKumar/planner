@@ -1,6 +1,16 @@
 # Phase 0 dependency review
 
-## Current status — 2026-11-10
+## Readiness test dependency
+
+The persistence correction adds only pinned **fake-indexeddb 6.2.8** as a
+development dependency, with no production dependency change. It supplies actual
+asynchronous IndexedDB transaction semantics to Node/jsdom tests; production uses
+the browser API. The targeted install reported zero findings. Fresh full and
+production audits belong to the integrated readiness gates, rather than the
+unchanged-lockfile audit snapshot below. No forced overrides or audit suppression
+were introduced. See the [maintainer's test implementation](https://github.com/dumbmatter/fakeIndexedDB).
+
+## Historical audit status — 2026-11-10
 
 DEP-02 is closed as an upstream affected-range correction. The
 [reviewed minimatch advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249),
