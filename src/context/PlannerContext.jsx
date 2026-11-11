@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useReducer, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { addDays, addMonths, parseISO, format, getDate, setDate, getDaysInMonth } from 'date-fns';
+import { format } from 'date-fns';
 import { generateSeedData } from '../utils/seed';
 import { defaultPriorities } from '../utils/colors';
 import { normalizeState } from './normalize';
 import { createWorkspaceLease } from '../utils/workspaceLease';
 import { rememberWorkspace } from '../utils/storage';
 import { stageTextDraft, mergeTextDrafts, recoveryDraftSnapshot, releasedDraftConflicts } from '../utils/taskDrafts';
+import { completeTaskEntries, migrateRecurrenceV5 } from '../utils/recurrence';
 
 // Re-exported so existing importers (tests, migrate callers) keep working after
 // the two-pass implementation moved into its own module.
@@ -21,7 +22,8 @@ const STORAGE_KEY = 'planner_v1';
 //     container from a user's own plan and would create duplicates.
 //   • `meeting.start` is now nullable, representing a meeting whose date could
 //     not be recovered. A v4 reader assumes a start exists.
-export const SCHEMA_VERSION = 5;
+// v6 records whether each occurrence has already evaluated its repeat rule.
+export const SCHEMA_VERSION = 6;
 
 export function validateState(obj) {
   if (!obj || typeof obj !== 'object') return false;
@@ -91,6 +93,10 @@ export function migrate(wrapper, { now } = {}) {
     };
     state = { ...state, plans: strip(state.plans), buckets: strip(state.buckets) };
     version = 5;
+  }
+  if (version === 5) {
+    state = migrateRecurrenceV5(state);
+    version = 6;
   }
   // Every entry point that trusts stored data goes through here (localStorage
   // load and workspace file import), so this is the one place to repair it.
@@ -206,76 +212,6 @@ function seedState() {
   return { ...seed.state, currentPlanId: seed.firstPlanId };
 }
 
-// Completion semantics for one task, shared by single and bulk complete.
-// Returns tasks-slice patches: the completed original plus, for recurring
-// tasks whose end condition allows it, the next occurrence under `nextId`.
-// Recurrence end: null = forever; {type:'after',remaining} counts occurrences
-// left INCLUDING the current; {type:'on',date} stops once the next occurrence
-// would pass the end date.
-function completeTaskEntries(task, nextId, now) {
-  const completedTask = { ...task, completed: true, updatedAt: now };
-  // Non-recurring: just complete it, generate nothing.
-  if (!task.recurrence) return { [task.id]: completedTask };
-
-  // Monthly series anchor to their original day-of-month so a task due on the
-  // 31st clamps in short months (Feb 28) but RETURNS to the 31st afterwards
-  // instead of drifting permanently. The anchor is captured on first advance
-  // and carried on every generated occurrence.
-  const anchor = task.recurrenceAnchor || {
-    start: task.startDate ? getDate(parseISO(task.startDate)) : null,
-    due: task.dueDate ? getDate(parseISO(task.dueDate)) : null,
-  };
-
-  const advance = (dateStr, anchorDay) => {
-    if (!dateStr) return dateStr;       // only advance dates that exist
-    const base = parseISO(dateStr);
-    if (task.recurrence === 'monthly') {
-      const nextMonth = addMonths(setDate(base, 1), 1);
-      const day = Math.min(anchorDay ?? getDate(base), getDaysInMonth(nextMonth));
-      return format(setDate(nextMonth, day), 'yyyy-MM-dd');
-    }
-    const d = task.recurrence === 'daily' ? addDays(base, 1) : addDays(base, 7);
-    return format(d, 'yyyy-MM-dd');
-  };
-  const nextStart = advance(task.startDate, anchor.start);
-  const nextDue = advance(task.dueDate, anchor.due);
-
-  const end = task.recurrenceEnd || null;
-  let generate = true;
-  let nextEnd = end;
-  if (end && end.type === 'after') {
-    const remaining = typeof end.remaining === 'number' ? end.remaining : 1;
-    if (remaining <= 1) generate = false;
-    else nextEnd = { type: 'after', remaining: remaining - 1 };
-  } else if (end && end.type === 'on' && end.date) {
-    // Compare whichever date the next occurrence actually carries (due, else
-    // start). A series with no dates at all can't outlive an "ends on"
-    // condition — stop it rather than recur forever.
-    const cmp = nextDue ?? nextStart;
-    if (!cmp || cmp > end.date) generate = false;
-  }
-
-  if (!generate) return { [task.id]: completedTask };
-  return {
-    [task.id]: completedTask,
-    [nextId]: {
-      ...task,
-      id: nextId,
-      completed: false,
-      checklist: (task.checklist || []).map(c => ({ ...c, completed: false })),
-      // The meeting belonged to THIS occurrence — carrying it forward would
-      // hand the next one a stale join link and a time already in the past.
-      meeting: null,
-      startDate: nextStart,
-      dueDate: nextDue,
-      recurrenceEnd: nextEnd,
-      recurrenceAnchor: anchor,
-      createdAt: now,
-      updatedAt: now,
-    },
-  };
-}
-
 export function reducer(state, action) {
   const now = new Date().toISOString();
   switch (action.type) {
@@ -368,7 +304,8 @@ export function reducer(state, action) {
       const task = state.tasks[id];
       if (!task) return state;            // missing → no-op
       if (task.completed) return state;   // already complete → no duplicate occurrence
-      return { ...state, tasks: { ...state.tasks, ...completeTaskEntries(task, nextId, now) } };
+      const entries = completeTaskEntries(task, nextId, now, state.tasks);
+      return entries ? { ...state, tasks: { ...state.tasks, ...entries } } : state;
     }
     case 'BULK_COMPLETE_TASKS': {
       // entries: [{ id, nextId }] — nextIds are pre-generated per task so the
@@ -379,7 +316,10 @@ export function reducer(state, action) {
       action.payload.entries.forEach(({ id, nextId }) => {
         const task = tasks[id];
         if (!task || task.completed) return;
-        Object.assign(tasks, completeTaskEntries(task, nextId, now));
+        const entries = completeTaskEntries(task, nextId, now, tasks);
+        if (!entries) return;
+        // Canonical IDs may be '__proto__'; preserve them as own data keys.
+        Object.defineProperties(tasks, Object.getOwnPropertyDescriptors(entries));
         changed = true;
       });
       return changed ? { ...state, tasks } : state;
