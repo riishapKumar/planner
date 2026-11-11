@@ -1,4 +1,4 @@
-import { test, expect, boot, FIXED_NOW, readDownload } from './fixtures.js';
+import { test, expect, boot, FIXED_NOW, readDownload, readStoredWorkspace } from './fixtures.js';
 import process from 'node:process';
 
 // Playwright normally disables Chromium's back/forward cache. Remove only that
@@ -30,11 +30,12 @@ test('a real BFCache restore cannot revive a stale writer over the current saved
   await expect(waiting.getByRole('status', { name: 'Read-only workspace' })).toContainText('Another tab is editing');
 
   await page.goto('/phase0-away.html');
+  await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
   await expect(waiting.getByRole('button', { name: 'More options', exact: true })).toBeEnabled();
   await waiting.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }).click();
   await waiting.getByLabel('Task title', { exact: true }).fill('Saved while the first tab was cached');
   await waiting.keyboard.press('Escape');
-  await expect.poll(() => waiting.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title)).toBe('Saved while the first tab was cached');
+  await expect.poll(async () => (await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Saved while the first tab was cached');
 
   await page.goBack({ waitUntil: 'commit' });
   const restored = await page.evaluate(() => ({ identity: window.__documentIdentity, events: window.__lifecycle, reasons: performance.getEntriesByType('navigation')[0]?.notRestoredReasons }));
@@ -44,16 +45,18 @@ test('a real BFCache restore cannot revive a stale writer over the current saved
   await expect(page.getByRole('status', { name: 'Read-only workspace' })).toContainText('Another tab is editing');
   await expect(page.getByRole('button', { name: 'More options', exact: true }).click({ timeout: 700 })).rejects.toThrow(/Timeout/);
   await page.goto('/phase0-away.html');
-  await expect.poll(() => waiting.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title)).toBe('Saved while the first tab was cached');
+  await expect.poll(async () => (await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Saved while the first tab was cached');
   await page.goBack({ waitUntil: 'commit' });
   await expect(page.getByRole('status', { name: 'Read-only workspace' })).toContainText('Another tab is editing');
-  await waiting.close();
+  await waiting.close({ runBeforeUnload: true });
+  await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'More options', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Open task: Saved while the first tab was cached', exact: true })).toBeVisible();
+  expect((await readStoredWorkspace(page)).state.tasks['task-1'].title).toBe('Saved while the first tab was cached');
 });
 
 test('real BFCache restoration keeps failed-release edits exportable while loading the current saved workspace', async ({ page, context, expectedErrors }, testInfo) => {
-  expectedErrors.push(/Planner: failed to save to localStorage/);
+  expectedErrors.push(/Planner: failed to save/);
   await page.addInitScript(() => {
     window.__documentIdentity = crypto.randomUUID();
     window.__restoredFromCache = false;
@@ -69,10 +72,18 @@ test('real BFCache restoration keeps failed-release edits exportable while loadi
   await waiting.goto('/#/plan/plan-1/board');
   await expect(waiting.getByRole('status', { name: 'Read-only workspace' })).toContainText('Another tab is editing');
   await page.evaluate(() => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'planner_v1') throw new DOMException('Induced quota failure', 'QuotaExceededError');
-      return original.call(this, key, value);
+    const nativeTransaction = IDBDatabase.prototype.transaction;
+    const nativeSetItem = Storage.prototype.setItem;
+    window.__bfcacheOriginalTransaction = nativeTransaction;
+    window.__bfcacheOriginalSetItem = nativeSetItem;
+    IDBDatabase.prototype.transaction = function(...args) {
+      const transaction = nativeTransaction.apply(this, args);
+      if (args[1] === 'readwrite') queueMicrotask(() => transaction.abort());
+      return transaction;
+    };
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith('planner_final_v1:')) throw new DOMException('Induced final-journal quota failure', 'QuotaExceededError');
+      return nativeSetItem.call(this, key, value);
     };
   });
   await page.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }).click();
@@ -80,10 +91,14 @@ test('real BFCache restoration keeps failed-release edits exportable while loadi
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Export current workspace', exact: true })).toBeVisible();
   await page.goto('/phase0-away.html');
+  await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toBeVisible();
+  await waiting.getByRole('button', { name: 'Recover last saved workspace', exact: true }).click();
+  await waiting.getByRole('dialog', { name: 'Recover last saved workspace?', exact: true }).getByRole('button', { name: 'Recover saved workspace', exact: true }).click();
+  await expect(waiting.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
   await waiting.getByRole('button', { name: 'Open task: Acceptance task 1', exact: true }).click();
   await waiting.getByLabel('Task title', { exact: true }).fill('Newer saved task from the second tab');
   await waiting.keyboard.press('Escape');
-  await expect.poll(() => waiting.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')).state.tasks['task-1'].title)).toBe('Newer saved task from the second tab');
+  await expect.poll(async () => (await readStoredWorkspace(waiting)).state.tasks['task-1'].title).toBe('Newer saved task from the second tab');
   await page.goBack({ waitUntil: 'commit' });
   const restored = await page.evaluate(() => ({ identity: window.__documentIdentity, persisted: window.__restoredFromCache }));
   await testInfo.attach('real-bfcache-unsaved-copy', { body: JSON.stringify({ ...restored, channel: process.env.BFCACHE_CHANNEL || 'chromium', browserVersion: context.browser().version() }, null, 2), contentType: 'application/json' });
@@ -96,9 +111,17 @@ test('real BFCache restoration keeps failed-release edits exportable while loadi
   await exportCopy.click();
   const download = await downloading;
   const payload = JSON.parse(await readDownload(download));
-  expect(payload.version).toBe(5);
+  expect(payload.version).toBe(6);
   expect(payload.state.tasks['task-1'].title).toBe('Unsaved task retained through BFCache');
-  await waiting.close();
+  await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toContainText('Another tab is editing');
+  await expect(page.getByRole('button', { name: 'More options', exact: true }).click({ timeout: 700 })).rejects.toThrow(/Timeout/);
+  await page.evaluate(() => {
+    IDBDatabase.prototype.transaction = window.__bfcacheOriginalTransaction;
+    Storage.prototype.setItem = window.__bfcacheOriginalSetItem;
+  });
+  await waiting.close({ runBeforeUnload: true });
+  await expect(page.getByRole('status', { name: 'Read-only workspace', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Open task: Newer saved task from the second tab', exact: true })).toBeVisible();
   await expect(exportCopy).toBeVisible();
+  expect((await readStoredWorkspace(page)).state.tasks['task-1'].title).toBe('Newer saved task from the second tab');
 });
