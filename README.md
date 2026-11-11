@@ -43,9 +43,10 @@ localStorage cache alone cannot establish that the latest save was loaded.
 During editing, asynchronous IndexedDB checkpoints include focused title/description
 and queued actions. After an ordinary renderer crash, the next owner automatically
 restores its newest validated acknowledged checkpoint or saved head in the same
-transaction that claims ownership. Hidden/pagehide/unmount capture starts a final
-checkpoint and attempts an optional synchronous exit bridge; returning visible
-reacquires ownership. A stale localStorage cache cannot replace acknowledged
+transaction that claims ownership. Hidden/pagehide/unmount capture attempts an
+optional synchronous exit bridge, stops unfinished database work and closes the
+connection before releasing ownership; it starts no new IndexedDB save during
+release. Returning visible reacquires ownership. A stale localStorage cache cannot replace acknowledged
 IndexedDB content. Unreadable records still require explicit recovery/reset.
 
 Earlier copies are grouped separately from the current workspace and can be
@@ -54,8 +55,8 @@ bounded and oldest excess copies are automatically pruned. Export important
 copies rather than treating this history as an unlimited backup. An optional
 exit-bridge quota failure alone does not report that IndexedDB saves failed.
 Failed IndexedDB writes do show a warning: export current work before closing.
-Input not yet acknowledged by a checkpoint/save can still be lost on a crash if
-no usable exit bridge exists. See [the persistence contract](docs/phase1-persistence.md)
+Input not yet acknowledged by a checkpoint/save can be lost on hide, navigation,
+close or a crash if no usable exit bridge exists. See [the persistence contract](docs/phase1-persistence.md)
 for retention and lifecycle limits.
 
 **Upgrade:** close older Planner tabs and reload them before using this version.

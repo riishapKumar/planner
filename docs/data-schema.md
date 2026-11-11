@@ -488,11 +488,13 @@ session and reject older checkpoint sequences; no per-input localStorage quota
 preflight or whole-workspace JSON serialization is required.
 
 Visibility becoming hidden, `pagehide` or unmount captures the newest projection
-and focused text. Finalization synchronously creates a last IDB checkpoint
-transaction while the connection is open, optionally writes an immutable final
-localStorage bridge, gracefully closes and releases the native lock. Already
-created IDB transactions may finish. Repeated lifecycle events do not abort or
-repeat finalization, and release does not await an async callback after freeze.
+and focused text. Finalization attempts the optional immutable synchronous
+localStorage bridge, then aborts unfinished IDB transactions, closes the database
+and releases the native lock. It starts no new IDB checkpoint/save during release;
+previously committed data remains intact. Repeated lifecycle events finalize only
+once, without waiting for an async callback after freeze. This follows Chrome's
+[lifecycle guidance](https://developer.chrome.com/docs/web-platform/page-lifecycle-api)
+to close database connections and release Web Locks before freezing.
 
 Under the native lock, one successor transaction selects the canonical head at
 the predecessor's saved sequence, a valid newer IDB checkpoint when present,
@@ -556,8 +558,9 @@ as canonical data.
   bridge quota/denial failure alone does not show a saving alert or force manual
   recovery while IndexedDB works. Failed IDB checkpoint/save transactions do
   surface a warning and focused-text-aware export. Input newer than the last
-  acknowledged checkpoint/head can be lost on renderer death if no usable final
-  bridge exists; a graceful final transaction may itself be killed before ack.
+  acknowledged checkpoint/head can be lost on hide, navigation, close or renderer
+  death if no usable final bridge exists. Unfinished database work is aborted at
+  release, so only active writes acknowledged beforehand can be relied on then.
 - Secure opaque protocol IDs use `crypto.randomUUID` when available or
   `crypto.getRandomValues` otherwise. Plain-HTTP non-localhost access remains
   read-only with exports reachable; this is not authentication or a weakened lock.

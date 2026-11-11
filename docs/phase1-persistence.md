@@ -29,9 +29,10 @@ migration/normalization through `createPlannerRepository`. Its public seam is:
   draft-aware checkpoint in the current IndexedDB session.
 - `checkpointSync(...)`: an optional localStorage bridge API; the provider
   does not serialize or write the workspace there for each input event.
-- `finishSync(...)`: start the final IndexedDB checkpoint transaction while the
-  connection is open, attempt one optional immutable exit journal, and close
-  gracefully. Its returned promise is not awaited during lifecycle release.
+- `finishSync(...)`: attempt one fresh optional immutable exit journal, abort
+  unfinished transactions and close IndexedDB before releasing ownership. It
+  starts no new database checkpoint/save and returns `pending:null`;
+  lifecycle release has no asynchronous final-save promise to await.
 - `resolveInterrupted(...)`, `archiveJournal(...)`, `archiveLegacy(...)`:
   preserve explicit recovery decisions and old-client data without replaying
   late content over the current head.
@@ -95,11 +96,13 @@ keys and timeouts do not establish ownership.
    cannot move its durable checkpoint backward. A successful older save does not
    acknowledge newer input.
 4. On visibility becoming hidden, pagehide or unmount, A captures its newest
-   draft-aware projection. `finishSync` creates its last checkpoint transaction
-   synchronously before gracefully closing the connection and releasing the native
-   lock; already-created transactions may finish. It also attempts the optional
-   localStorage final bridge. Repeated hidden/pagehide/unmount notifications do not
-   restart or abort that finalization. No awaited callback after freeze is required.
+   draft-aware projection. `finishSync` first attempts the optional synchronous
+   localStorage final bridge, then aborts unfinished IDB transactions and closes
+   the database before native release. Previously committed data is unchanged;
+   release starts no new IDB checkpoint/save. Active saves/checkpoints must be
+   acknowledged before lifecycle release to be relied on without the bridge.
+   Repeated hidden/pagehide/unmount notifications finalize only once. No awaited
+   callback after freeze is required.
 5. After native grant, B reads the predecessor and head in its acquisition
    transaction. The canonical head wins at `savedSequence`; a valid durable
    checkpoint with a greater sequence wins next; a validated final bridge may
@@ -113,6 +116,14 @@ keys and timeouts do not establish ownership.
 7. A visible tab or actual BFCache restoration reacquires through this protocol,
    with a fresh session token for each bootstrap, including after reset. Its
    earlier editors are invalidated. A hidden tab stays non-editable until reacquired.
+
+Chrome's [Page Lifecycle API guidance](https://developer.chrome.com/docs/web-platform/page-lifecycle-api)
+recommends closing IndexedDB connections and releasing Web Locks before a page
+freezes, when callbacks may stop running and resources can obstruct other tabs
+or BFCache eligibility. This implementation closes those resources during release;
+it does not depend on a new asynchronous save completing while the page freezes.
+Real BFCache restoration remains a required regression gate, not an assumed
+consequence of calling close.
 
 At the maximum safe generation, acquisition blocks before consuming evidence or
 publishing an invalid owner. Explicit reset starts valid counters with new tokens.
@@ -180,10 +191,11 @@ Retained legacy bytes can exhaust localStorage even when IndexedDB has capacity.
 Failure of the **optional** exit bridge alone is not a save-failure alert and does
 not force manual recovery. A failed IndexedDB checkpoint/save does show the
 saving warning and export. The remaining loss window is input not yet acknowledged
-by either the canonical save or a durable session checkpoint when the renderer
-dies, if no usable optional final bridge exists. Coalescing and graceful lifecycle
-transactions reduce that window; they do not eliminate it, especially when a
-phone kills a background tab before a transaction completes.
+by either the canonical save or a durable session checkpoint when the tab hides,
+navigates, closes or crashes, if no usable optional final bridge exists. Release
+aborts unfinished database work rather than assuming a last save can complete
+during freezing. Coalesced active checkpoints reduce that window but do not
+eliminate it; it is not limited to unclean renderer termination or phone kills.
 
 IDB completion is an application-level acknowledgement. Strict durability is a
 browser hint, not an unconditional power-loss guarantee. Browser eviction,
@@ -192,6 +204,11 @@ remain explicit limits. See the [IndexedDB transaction specification](https://ww
 and [browser lifecycle guidance](https://web.dev/articles/bfcache).
 
 ## Verification scope
+
+An intermediate correction that started a new IDB transaction during release
+failed native BFCache restoration. Those failed runs remain evidence, not new
+applicability skips. Native probes of the no-new-lifecycle-write path are scoped
+supporting evidence; they do not replace the complete integrated gates below.
 
 Prior candidate results and the original cache-order reproduction remain
 historical evidence. The revised regression gates must prove automatic recovery

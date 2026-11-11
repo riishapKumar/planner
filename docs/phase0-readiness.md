@@ -42,10 +42,12 @@ Exact published-head CI and resulting-main acceptance remain separate.
   The optional immutable final bridge is accepted only when validated and
   strictly newer than the chosen IDB content; a missing bridge alone is not a
   manual-recovery or save-failure condition.
-- [x] Hidden/pagehide/unmount capture starts the final IDB checkpoint transaction
-  synchronously before graceful close/native release, without awaiting frozen
-  callbacks. Repeated notifications finalize once; visible/BFCache restoration
-  reacquires with a fresh token. Only acknowledged data is promised after a crash.
+- [x] Hidden/pagehide/unmount capture attempts a fresh optional synchronous final
+  bridge, aborts unfinished IDB transactions and closes the connection before
+  native release; it starts no new database work while freezing. Repeated signals
+  finalize once; visible/BFCache restoration reacquires with a fresh token.
+  Without the bridge, input beyond the last acknowledged checkpoint/head can be
+  lost on ordinary hide/navigation/close as well as a crash.
 - [x] Unreadable/future canonical content or invalid ownership authority fails
   closed with readable exports and explicit recovery/reset. Invalid checkpoint
   evidence can be archived while the validated saved head is used. Never waive
