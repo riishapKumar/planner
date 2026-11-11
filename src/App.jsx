@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 
 function AppInner() {
-  const { state, dispatch, getBucketsForPlan, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
+  const { state, dispatch, getBucketsForPlan, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, recoveryCopies = [], dismissRecoveryCopy, getWorkspaceSnapshot, resetWorkspace } = usePlanner();
   const { currentView, currentPlanId } = state;
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -47,7 +47,33 @@ function AppInner() {
   }, [canEdit]);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [recoverConfirmOpen, setRecoverConfirmOpen] = useState(false);
+  const [copyToDismiss, setCopyToDismiss] = useState(null);
+  const [exportedCopyIds, setExportedCopyIds] = useState(() => new Set());
+  const [dismissingCopyId, setDismissingCopyId] = useState(null);
+  const [dismissCopyError, setDismissCopyError] = useState(null);
   const { toasts, addToast, removeToast } = useToast();
+
+  const exportRecoveryCopy = (copy) => {
+    try {
+      if (copy.snapshot) downloadBackup(copy.snapshot, SCHEMA_VERSION);
+      else downloadRawBackup(copy.raw);
+      setExportedCopyIds(previous => new Set(previous).add(copy.id));
+    } catch {
+      addToast('The backup could not be downloaded. Try exporting it again.', 'error');
+    }
+  };
+  const dismissCopy = async (id) => {
+    setCopyToDismiss(null);
+    setDismissCopyError(null);
+    setDismissingCopyId(id);
+    try {
+      if (await dismissRecoveryCopy(id) === false) throw new Error('Dismissal was not saved.');
+    } catch {
+      setDismissCopyError('This copy could not be dismissed. Try again.');
+    } finally {
+      setDismissingCopyId(null);
+    }
+  };
 
   // A full-width inert drawer still paints over the read-only notice/export on
   // phones. Ownership release has already captured its draft synchronously;
@@ -321,11 +347,19 @@ function AppInner() {
           <button onClick={() => downloadBackup(getWorkspaceSnapshot(), SCHEMA_VERSION)} className="underline font-semibold ml-2">Export current workspace</button></> : <>No workspace has been loaded. Stored data is unavailable; use the raw recovery exports or reload.</>}
         </div>
       )}
-      {unsavedWorkspaces.length > 0 && (
-        <div role="alert" className="flex-shrink-0 bg-red-700 text-white text-sm px-4 py-2">
-          <p>Earlier edits could not be saved or conflict with newer workspace content. The current workspace is preserved. Export these separate copies to recover your earlier edits.</p>
-          {unsavedWorkspaces.map((snapshot, index) => <button key={index} onClick={() => downloadBackup(snapshot, SCHEMA_VERSION)} className="underline font-semibold mr-4 mt-1">Export unsaved workspace {index + 1}</button>)}
-        </div>
+      {recoveryCopies.length > 0 && (
+        <section aria-label="Earlier workspace copies" className="flex-shrink-0 max-h-48 overflow-y-auto bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-100 border-b border-amber-300 dark:border-amber-700 text-sm px-4 py-3">
+          <h2 className="font-semibold">Earlier workspace copies</h2>
+          <p>Your current workspace is unchanged. Export a copy to keep it, or dismiss it if you no longer need it.</p>
+          <ul className="mt-2 space-y-2">
+            {recoveryCopies.map((copy, index) => <li key={copy.id} className="flex flex-wrap items-center gap-4">
+              <button onClick={() => exportRecoveryCopy(copy)} className="font-semibold underline">Export copy {index + 1}</button>
+              <button onClick={() => exportedCopyIds.has(copy.id) ? void dismissCopy(copy.id) : setCopyToDismiss(copy)} disabled={dismissingCopyId !== null} className="underline disabled:opacity-50">{dismissingCopyId === copy.id ? 'Dismissing copy…' : `Dismiss copy ${index + 1}`}</button>
+              {!copy.durable && <span className="text-xs">Only in this tab. Export it before closing.</span>}
+            </li>)}
+          </ul>
+          {dismissCopyError && <p role="alert" className="mt-2">{dismissCopyError}</p>}
+        </section>
       )}
       {hasWorkspaceSnapshot ? <div {...(!canEdit ? { inert: '' } : {})} className="flex flex-col flex-1 min-h-0">
       <TopNav onMembersOpen={() => setMembersOpen(true)} onStatsOpen={() => setStatsOpen(true)} onMenuClick={() => setMobileSidebarOpen(true)} onShortcutsOpen={() => setShortcutsOpen(true)} onLabelsOpen={() => setLabelsOpen(true)} onPrioritiesOpen={() => setPrioritiesOpen(true)} remindersOn={remindersOn} onToggleReminders={toggleReminders} toast={toast} />
@@ -363,6 +397,7 @@ function AppInner() {
       </>}
       </div> : <div role="status" aria-label="Workspace not loaded" className="flex-1 grid place-items-center p-6 text-center text-gray-600 dark:text-gray-300"><p>Waiting for a verified saved workspace. No example data has been loaded.</p></div>}
       <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ConfirmDialog open={copyToDismiss !== null} onClose={() => setCopyToDismiss(null)} onConfirm={() => { void dismissCopy(copyToDismiss.id); }} title="Dismiss this workspace copy?" message={`This removes the copy ${copyToDismiss?.durable ? 'saved in Planner' : 'from this tab'}. Your current workspace will not change. Export this copy first if you may need it.`} confirmLabel="Dismiss copy" />
       <ConfirmDialog open={recoverConfirmOpen} onClose={() => setRecoverConfirmOpen(false)} onConfirm={async () => { await recoverInterruptedWorkspace(); setRecoverConfirmOpen(false); }} title="Recover last saved workspace?" message="The previous tab did not confirm its final edits. Continue from the durable saved workspace? Available checkpoints are retained separately for export, and later final edits will never overwrite this workspace." confirmLabel="Recover saved workspace" />
       <ConfirmDialog open={resetConfirmOpen} onClose={() => setResetConfirmOpen(false)} onConfirm={async () => { await resetWorkspace(); setResetConfirmOpen(false); }} title="Reset unreadable workspace?" message="This replaces the unreadable workspace with example data. Export the raw stored data first if you may need it. This cannot be undone." confirmLabel="Reset workspace" />
     </div>
