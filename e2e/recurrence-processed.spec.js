@@ -1,6 +1,6 @@
-import { test, expect, boot, workspace } from './fixtures.js';
+import { test, expect, boot, workspace, readStoredWorkspace } from './fixtures.js';
 
-const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('planner_v1')));
+const saved = readStoredWorkspace;
 const open = (page, title) => page.getByRole('button', { name: `Open task: ${title}`, exact: true }).click();
 const close = page => page.getByRole('button', { name: 'Close task details', exact: true }).click();
 const finish = page => page.getByRole('button', { name: 'Mark task complete', exact: true }).click();
