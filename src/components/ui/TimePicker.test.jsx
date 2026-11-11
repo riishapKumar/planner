@@ -18,6 +18,25 @@ describe('to12h', () => {
 });
 
 describe('TimePicker', () => {
+  it('moves focus to the current option and supports arrow selection from the listbox', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<TimePicker value="09:00" onChange={onChange} ariaLabel="Meeting time" />);
+    const trigger = screen.getByRole('button', { name: 'Meeting time' });
+    await user.click(trigger);
+    expect(screen.getByRole('listbox', { name: 'Meeting time' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onChange).toHaveBeenCalledWith('09:15');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('cannot open while disabled because a meeting date is missing', async () => {
+    const user = userEvent.setup();
+    render(<TimePicker value="09:00" onChange={() => {}} disabled />);
+    expect(screen.getByRole('button', { name: 'Time' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Time' }));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
   it('shows the current value in 12h form on the trigger', () => {
     render(<TimePicker value="14:30" onChange={() => {}} ariaLabel="Meeting time" />);
     expect(screen.getByRole('button', { name: 'Meeting time' })).toHaveTextContent('2:30 PM');

@@ -66,6 +66,14 @@ describe('buildOutlookComposeUrl', () => {
     expect(buildOutlookComposeUrl({ subject: 'x', start: 'nope' })).toBeNull();
     expect(buildOutlookComposeUrl()).toBeNull();
   });
+
+  it.each([{}, 42, new Date(NaN)])('refuses a non-date start without throwing: %j', start => {
+    expect(buildOutlookComposeUrl({ ...base, start })).toBeNull();
+  });
+
+  it.each([1e308, Infinity, NaN, 0, -30])('refuses an unusable duration without throwing: %s', durationMinutes => {
+    expect(buildOutlookComposeUrl({ ...base, durationMinutes })).toBeNull();
+  });
 });
 
 describe('toLocalDateTime', () => {
