@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { renderReady } from './renderReady';
+import { readStoredWorkspace } from './workspaceStorage';
 import { RECOVERY_PLAN_NAME, RECOVERY_BUCKET_NAME } from '../context/normalize';
 
 // Normalization is only worth anything if the repaired state actually renders
@@ -9,7 +11,7 @@ import { RECOVERY_PLAN_NAME, RECOVERY_BUCKET_NAME } from '../context/normalize';
 // drive the real app on a badly corrupted backup.
 
 const STORAGE_KEY = 'planner_v1';
-const persisted = () => JSON.parse(localStorage.getItem(STORAGE_KEY)).state;
+const persisted = async () => (await readStoredWorkspace()).state;
 
 // One backup carrying most of the corruption classes at once:
 //  - a plan whose internal id disagrees with its map key
@@ -69,8 +71,8 @@ describe('Corrupted backup recovery — rendered app', () => {
     localStorage.clear();
   });
 
-  it('renders without hitting the error boundary', () => {
-    render(<App />);
+  it('renders without hitting the error boundary', async () => {
+    await renderReady(<App />);
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
     // The board rendered, so the repaired state survived every consumer.
     expect(screen.getByRole('button', { name: /open task: remapped task/i })).toBeInTheDocument();
@@ -78,7 +80,7 @@ describe('Corrupted backup recovery — rendered app', () => {
 
   it('remaps stale references so the task keeps its people and labels', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: /open task: remapped task/i }));
 
@@ -92,7 +94,7 @@ describe('Corrupted backup recovery — rendered app', () => {
 
   it('preserves an orphaned task in a Recovered items plan rather than dropping it', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     // Not on the original plan's board…
     expect(screen.queryByRole('button', { name: /open task: stranded task/i })).not.toBeInTheDocument();
@@ -105,7 +107,7 @@ describe('Corrupted backup recovery — rendered app', () => {
 
   it('lets the user act on a recovered task and persists the change', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    await renderReady(<App />);
 
     await user.click(screen.getByRole('button', { name: new RegExp('^' + RECOVERY_PLAN_NAME, 'i') }));
     await user.click(await screen.findByRole('button', { name: /open task: stranded task/i }));
@@ -120,17 +122,18 @@ describe('Corrupted backup recovery — rendered app', () => {
 
     // The recovered record is addressable by its key, which is what the id
     // rewrite in pass one exists to guarantee. Saves are debounced, so wait for
-    // the repaired state to reach storage rather than reading the raw blob.
-    await waitFor(() => {
-      expect(persisted().tasks.stranded.title).toBe('Rescued and renamed');
+    // the repaired state to reach canonical IndexedDB. The legacy source is
+    // retained for migration/recovery and is not the saved workspace.
+    await waitFor(async () => {
+      expect((await persisted()).tasks.stranded.title).toBe('Rescued and renamed');
     });
   });
 
   it('repairs the damaged scalar fields the UI reads', async () => {
-    render(<App />);
+    await renderReady(<App />);
 
-    const t = await waitFor(() => {
-      const task = persisted().tasks.kept;
+    const t = await waitFor(async () => {
+      const task = (await persisted()).tasks.kept;
       expect(task.completed).toBe(true);   // proves the repaired state was saved
       return task;
     });
@@ -148,11 +151,11 @@ describe('Corrupted backup recovery — rendered app', () => {
   });
 
   it('drops a filter pointing at a member that no longer exists', async () => {
-    render(<App />);
+    await renderReady(<App />);
     // Critically NOT [null] — that would be the Unassigned filter and would
     // silently show a different board than the user last left.
-    await waitFor(() => {
-      expect(persisted().filters.assigneeIds).toEqual([]);
+    await waitFor(async () => {
+      expect((await persisted()).filters.assigneeIds).toEqual([]);
     });
   });
 
@@ -165,7 +168,7 @@ describe('Corrupted backup recovery — rendered app', () => {
     backup.state.members.m1.email = 42;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
 
-    render(<App />);
+    await renderReady(<App />);
     await user.click(screen.getByRole('button', { name: /open task: remapped task/i }));
     await user.click(await screen.findByRole('button', { name: /^assign$/i }));
 
@@ -183,14 +186,14 @@ describe('Corrupted backup recovery — rendered app', () => {
     backup.state.members.m1.email = 42;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
 
-    render(<App />);
-    await waitFor(() => {
-      expect(persisted().members.m1.email).toBeNull();
+    await renderReady(<App />);
+    await waitFor(async () => {
+      expect((await persisted()).members.m1.email).toBeNull();
     });
   });
 
-  it('logs no unhandled React errors while rendering the repaired state', () => {
-    render(<App />);
+  it('logs no unhandled React errors while rendering the repaired state', async () => {
+    await renderReady(<App />);
     const messages = errorSpy.mock.calls.map(c => String(c[0]));
     expect(messages.filter(m => /not wrapped in act/i.test(m) === false)).toEqual([]);
   });
