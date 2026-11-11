@@ -439,8 +439,16 @@ workspace storage: schema remains **5** and no new migration is required.
 
 ### Single-writer ownership
 
+**Known P1 limitation — AUD-COH-01, OPEN:** Chromium can grant the exclusive Web
+Lock before the recipient's localStorage cache reflects the preceding writer's
+successful save. The grant-time load described below therefore does not prove
+current content, and draft PR #19 is blocked from merging. See the
+[audit evidence and required handoff contract](phase0-audit.md#aud-coh-01--storage-cache-coherence).
+No coherence fix, wrapper metadata or new persistence contract is implemented;
+the actual wrapper remains `{ version: 5, state }`.
+
 The current app takes the exclusive Web Lock `planner-workspace-writer-v1` for
-this origin. The first granted tab reloads the latest stored state, clears its
+this origin. The first granted tab reads its stored snapshot, clears its
 undo history, and only then enables editing. Tabs waiting for that lock show a
 read-only notice and offer export; workspace controls are inert. Storage events
 can refresh their visible snapshot, but do not grant ownership.

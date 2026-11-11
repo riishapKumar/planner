@@ -36,10 +36,20 @@ preview servers before `npm ci` on Windows to avoid locked dependency files.
 
 One tab owns editing for the workspace on this origin through an exclusive Web
 Lock. Additional tabs show an explicit read-only notice and can export a backup;
-they refresh from saved data and automatically load the latest workspace before
-editing becomes available. Their workspace navigation and preferences remain
+they refresh from saved data. A handoff must establish current saved content
+before editing becomes available; the lock alone does not prove that a browser's
+localStorage cache is current. Their workspace navigation and preferences remain
 frozen too: this is an accepted Phase 0 trade-off. Separating personal UI state
 from shared content belongs to the later SaaS architecture.
+
+The audit's old head `eb6deb15` has confirmed P1 **AUD-COH-01**: Chromium can
+grant the writer lock while returning the previous cached workspace. The
+defect remains open and blocks merging draft
+[PR #19](https://github.com/riishapKumar/planner/pull/19). No coherence correction
+is delivered.
+The storage wrapper stays `{version, state}`; canonical state and exported
+backups remain schema 5. This branch is not ready for acceptance. See the
+[reproduction and current gate](docs/phase0-audit.md#aud-coh-01--storage-cache-coherence).
 
 Deploy over trusted HTTPS; localhost remains suitable for development. A phone
 opening a computer's plain-HTTP LAN address does not receive the localhost
@@ -48,7 +58,8 @@ exception and stays read-only when Web Locks are unavailable. The
 testing and device-side API checks. Editing requires working Web Locks.
 Unsupported or denied coordination stays safely read-only. Close/reload every
 pre-upgrade tab once when adopting this version: old code cannot participate in
-the new ownership protocol.
+the new ownership protocol. This requirement does not repair AUD-COH-01 between
+current clients; no revised coherence protocol is delivered here.
 
 If browser storage fails, a persistent warning offers **Export current
 workspace**, including unsaved in-memory edits. Export before closing/reloading
@@ -146,3 +157,13 @@ their actual gates, and remaining limits. Both fresh dependency audits now
 report zero findings following the upstream range correction. Existing
 branches/worktrees and in-progress feature
 work are preserved; audit corrections require their own review.
+
+At old audit head `eb6deb15`, the
+[push CI run 42962526439](https://github.com/riishapKumar/planner/actions/runs/42962526439)
+failed the light-phone Chromium BFCache case on both attempts. The
+[PR CI run 42962560250](https://github.com/riishapKumar/planner/actions/runs/42962560250)
+succeeded with a dark-desktop Chromium BFCache retry/flaky result. A subsequent
+instrumented reproduction confirmed the storage-cache race; those outcomes do
+not establish readiness. Local checks of tested source `eb6deb15` passed
+946 unit tests, Chromium 274 with 22 skips, and WebKit 248 with 48 skips; the
+open storage blocker remains despite those passes.

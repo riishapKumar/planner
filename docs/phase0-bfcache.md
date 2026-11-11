@@ -1,5 +1,12 @@
 # Phase 0D — real BFCache ownership acceptance
 
+> Historical note — 2026-11-10: the eight measured passes below remain evidence
+> of these original journeys and genuine cached-document restoration. They did
+> not cover the Chromium cache/grant race subsequently confirmed at `eb6deb15`.
+> [AUD-COH-01](phase0-audit.md#aud-coh-01--storage-cache-coherence) remains P1
+> OPEN and blocks merging draft PR #19; no coherence fix is delivered. The actual
+> wrapper stays `{version, state}` and canonical/export schema remains 5.
+
 Source under test: `6ef86b23fd93a6e7edb8c1eef0811316298ec6a2`, the storage
 ownership/recovery increment. No application source or persisted contract was
 changed for this acceptance probe.

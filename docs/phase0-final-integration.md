@@ -1,6 +1,14 @@
 # Phase 0 final integration acceptance
 
-Current gate: prepare one reviewed integration PR into `main`. **Phase 0 is not
+> Historical note — 2026-11-10: this preserves PR #17's original preparation and
+> verification record; that PR was later approved, merged and verified at main
+> `adcdb902`. Its stale-tab/BFCache passes did not cover the Chromium storage-cache
+> race subsequently confirmed at `eb6deb15`. AUD-COH-01 remains P1 OPEN and
+> blocks merging draft PR #19, with no coherence fix delivered; the
+> [current audit](phase0-audit.md) owns the evidence and gate. The actual wrapper
+> stays `{version, state}` and canonical/export schema remains 5.
+
+Original pre-merge gate (historical): prepare one reviewed integration PR into `main`. **Phase 0 is not
 complete.** Explicit approval of the final head, a merge commit, and clean
 verification of the resulting main commit are still required. Phase 1 has not
 started. The [earlier acceptance record](phase0-acceptance.md) is preserved as
