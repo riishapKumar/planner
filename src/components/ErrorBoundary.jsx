@@ -80,7 +80,7 @@ export class ErrorBoundary extends React.Component {
               <div role="alert" className="text-sm text-gray-700 dark:text-gray-200 border border-red-300 dark:border-red-700 rounded-xl p-3">
                 <p>Reset replaces the current workspace and preserves stored recovery copies. Export your saved or raw recovery data first. Continue?</p>
                 <button onClick={async () => {
-                  const result = await resetStoredWorkspace();
+                  const result = await resetStoredWorkspace(undefined, createPlannerRepository);
                   if (result.ok) window.location.reload();
                   else this.setState({ resetMessage: result.reason, confirmReset: false });
                 }} className="mt-3 mr-4 font-semibold text-red-700 dark:text-red-400 underline">Confirm reset workspace</button>

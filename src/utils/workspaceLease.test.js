@@ -64,15 +64,18 @@ describe('exclusive workspace lease', () => {
 
   it('backs up before reset and refuses reset while another tab owns the lock', async () => {
     const locks = createTestLocks();
+    const createRepository = vi.fn(createPlannerRepository);
     const raw = '{broken json';
     localStorage.setItem('planner_v1', raw);
     const writer = createWorkspaceLease({ locks, onAcquire: vi.fn(), onStatus: vi.fn() });
-    expect((await resetStoredWorkspace(locks)).ok).toBe(false);
+    expect((await resetStoredWorkspace(locks, createRepository)).ok).toBe(false);
     expect(localStorage.getItem('planner_v1')).toBe(raw);
+    expect(createRepository).not.toHaveBeenCalled();
     writer.release();
     await settle();
-    expect((await resetStoredWorkspace(locks)).ok).toBe(true);
+    expect((await resetStoredWorkspace(locks, createRepository)).ok).toBe(true);
     expect(localStorage.getItem('planner_v1')).toBe(raw);
+    expect(createRepository).toHaveBeenCalledTimes(1);
     const repository = createPlannerRepository();
     expect((await repository.read()).wrapper.version).toBe(SCHEMA_VERSION);
     expect((await repository.exportStored()).recoveries.some(copy => copy.raw === raw)).toBe(true);
@@ -97,10 +100,16 @@ describe('exclusive workspace lease', () => {
     await settle(); expect(next.ownsLock).toBe(true); next.release();
   });
 
+  it('refuses reset without a schema-aware repository factory', async () => {
+    const raw = '{unreadable data';
+    localStorage.setItem('planner_v1', raw);
+    expect(await resetStoredWorkspace(createTestLocks())).toMatchObject({ ok: false, reason: expect.stringMatching(/verified workspace repository/i) });
+    expect(localStorage.getItem('planner_v1')).toBe(raw);
+  });
   it('returns usable recovery errors when storage or coordination is unavailable', async () => {
-    expect((await resetStoredWorkspace({})).ok).toBe(false);
+    expect((await resetStoredWorkspace({}, createPlannerRepository)).ok).toBe(false);
     const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
-    try { expect((await resetStoredWorkspace(createTestLocks())).ok).toBe(false); }
+    try { expect((await resetStoredWorkspace(createTestLocks(), createPlannerRepository)).ok).toBe(false); }
     finally { spy.mockRestore(); }
   });
 });
