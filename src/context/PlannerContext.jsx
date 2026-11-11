@@ -8,6 +8,7 @@ import { rememberWorkspace } from '../utils/storage';
 import { createWorkspaceRepository, JOURNAL_PREFIX, WORKSPACE_NOTICE, LEGACY_WORKSPACE_KEY } from '../utils/workspaceRepository';
 import { stageTextDraft, mergeTextDrafts, recoveryDraftSnapshot, releasedDraftConflicts } from '../utils/taskDrafts';
 import { completeTaskEntries, migrateRecurrenceV5 } from '../utils/recurrence';
+import { createWorkspaceToken } from '../utils/workspaceToken';
 
 // Re-exported so existing importers (tests, migrate callers) keep working after
 // the two-pass implementation moved into its own module.
@@ -523,11 +524,14 @@ export function PlannerProvider({ children }) {
   const [storageProblem, setStorageProblem] = useState(null);
   const [pendingPredecessor, setPendingPredecessor] = useState(null);
   const [recoveryRaw, setRecoveryRaw] = useState(null);
-  const [unsavedWorkspaces, setUnsavedWorkspaces] = useState([]);
+  const [recoveryCopies, setRecoveryCopies] = useState([]);
+  const memoryCopyIdRef = useRef(0);
+  const dismissedRecoveryIdsRef = useRef(new Set());
+  // Preserve the existing snapshot-only seam for editor/backup consumers.
+  const unsavedWorkspaces = useMemo(() => recoveryCopies.filter(copy => copy.snapshot).map(copy => copy.snapshot), [recoveryCopies]);
   const [draftEpoch, setDraftEpoch] = useState(0);
   const taskDraftsRef = useRef(new Map());
   const releasedDraftsRef = useRef([]);
-  const recoveredIdsRef = useRef(new Set());
   const leaseRef = useRef(null);
   const sessionRef = useRef(null);
   const predecessorRef = useRef(null);
@@ -541,6 +545,10 @@ export function PlannerProvider({ children }) {
   const saveRef = useRef(null);
   const savingRef = useRef(null);
   const queuedSaveRef = useRef(false);
+  const checkpointQueueRef = useRef(null);
+  const checkpointRunRef = useRef(null);
+  const checkpointQueuedRef = useRef(false);
+  const checkpointResultRef = useRef({ token: null, sequence: -1 });
   const failuresRef = useRef({ checkpoint: false, commit: false });
   const bootstrapRef = useRef(null);
   const [repository] = useState(() => createPlannerRepository({ onUnavailable: message => {
@@ -552,23 +560,47 @@ export function PlannerProvider({ children }) {
   const liveWriter = useCallback(() => !!leaseRef.current?.ownsLock && !!sessionRef.current && !blockedRef.current && recoveryRef.current === null, []);
   const updateSaveFailure = useCallback(() => setSaveFailed(failuresRef.current.checkpoint || failuresRef.current.commit), []);
   const retainUnsaved = useCallback(snapshot => {
-    setUnsavedWorkspaces(previous => previous.some(value => value === snapshot || JSON.stringify(value) === JSON.stringify(snapshot)) ? previous : [...previous, snapshot]);
+    const id = `memory:${++memoryCopyIdRef.current}`;
+    setRecoveryCopies(previous => previous.some(copy => copy.snapshot && sameContent(copy.snapshot, snapshot)) ? previous : [...previous, { id, snapshot, durable: false }]);
   }, []);
-  const adoptRecoveries = useCallback(rows => {
+  const adoptRecoveries = useCallback((rows, currentSnapshot = latestStateRef.current) => {
+    const copies = [];
     for (const row of rows || []) {
-      if (recoveredIdsRef.current.has(row.id)) continue;
-      recoveredIdsRef.current.add(row.id);
-      if (row.kind === 'legacy-source') continue;
+      if (row.dismissed || dismissedRecoveryIdsRef.current.has(row.id) || row.kind === 'legacy-source') continue;
       const candidates = [row.wrapper];
       if (row.raw) {
         try { const parsed = JSON.parse(row.raw); candidates.push(parsed.wrapper || parsed); } catch {}
       }
+      let snapshot = null;
       for (const wrapper of candidates) {
         const recovered = wrapper && migrate(wrapper, { now: new Date().toISOString() });
-        if (recovered) retainUnsaved(recovered);
+        if (recovered) { snapshot = recovered; break; }
       }
+      if (snapshot && currentSnapshot && sameContent(snapshot, currentSnapshot)) continue;
+      if (!snapshot && !row.raw) continue;
+      const duplicate = copies.find(copy => snapshot && copy.snapshot ? sameContent(copy.snapshot, snapshot) : !snapshot && !copy.snapshot && copy.raw === row.raw);
+      if (duplicate) duplicate.sourceIds.push(row.id);
+      else copies.push({ id: row.id, sourceIds: [row.id], snapshot, raw: row.raw, durable: true });
     }
-  }, [retainUnsaved]);
+    setRecoveryCopies(previous => {
+      const memory = previous.filter(copy => !copy.durable && (!currentSnapshot || !sameContent(copy.snapshot, currentSnapshot)) && !copies.some(stored => stored.snapshot && sameContent(stored.snapshot, copy.snapshot)));
+      return [...memory, ...copies];
+    });
+  }, []);
+  const dismissRecoveryCopy = useCallback(async id => {
+    const copy = recoveryCopies.find(value => value.id === id);
+    if (!copy) return true;
+    try {
+      if (copy.durable) {
+        for (const sourceId of copy.sourceIds) {
+          await repository.dismissRecovery(sourceId);
+          dismissedRecoveryIdsRef.current.add(sourceId);
+        }
+      }
+      setRecoveryCopies(previous => previous.filter(value => value.id !== id));
+      return true;
+    } catch { return false; }
+  }, [repository, recoveryCopies]);
   const exposeReleasedConflicts = useCallback((latest, final = false) => {
     releasedDraftsRef.current = releasedDraftsRef.current.filter(candidate => {
       if (latest === null || (candidate.whole ? !sameContent(candidate.snapshot, latest) : releasedDraftConflicts(candidate, latest))) {
@@ -589,11 +621,35 @@ export function PlannerProvider({ children }) {
     rememberWorkspace(snapshot);
     return snapshot;
   }, [retainUnsaved]);
-  const checkpoint = useCallback(() => {
+  const checkpoint = useCallback(function scheduleCheckpoint() {
     if (!liveWriter()) return;
-    const result = repository.checkpointSync({ session: sessionRef.current, sequence: sequenceRef.current, wrapper: { version: SCHEMA_VERSION, state: getWorkspaceSnapshot() } });
-    failuresRef.current.checkpoint = !result.ok;
-    updateSaveFailure();
+    const session = sessionRef.current;
+    if (checkpointRunRef.current?.token === session.token) { checkpointQueuedRef.current = true; return; }
+    if (checkpointQueueRef.current?.token === session.token) return;
+    const queued = { token: session.token };
+    checkpointQueueRef.current = queued;
+    // Coalesce synchronous input bursts and keep only one checkpoint in flight.
+    // Snapshots use IDB structured cloning, not per-keystroke localStorage JSON.
+    Promise.resolve().then(() => {
+      if (checkpointQueueRef.current !== queued || sessionRef.current?.token !== session.token || !liveWriter()) return;
+      checkpointQueueRef.current = null;
+      const sequence = sequenceRef.current;
+      const run = { token: session.token, sequence };
+      checkpointRunRef.current = run;
+      checkpointQueuedRef.current = false;
+      const wrapper = { version: SCHEMA_VERSION, state: getWorkspaceSnapshot() };
+      const settled = failed => {
+        if (sessionRef.current?.token !== session.token || sequence < checkpointResultRef.current.sequence) return;
+        checkpointResultRef.current = { token: session.token, sequence };
+        failuresRef.current.checkpoint = failed;
+        updateSaveFailure();
+      };
+      return repository.checkpoint({ session, sequence, wrapper }).then(() => settled(false), () => settled(true)).finally(() => {
+        if (checkpointRunRef.current !== run) return;
+        checkpointRunRef.current = null;
+        if (sessionRef.current?.token === session.token && liveWriter() && checkpointQueuedRef.current && sequenceRef.current > sequence) scheduleCheckpoint();
+      });
+    });
   }, [repository, liveWriter, getWorkspaceSnapshot, updateSaveFailure]);
   const markMutation = useCallback(() => {
     sequenceRef.current += 1;
@@ -658,7 +714,10 @@ export function PlannerProvider({ children }) {
       dirtyRef.current = sequenceRef.current > sequence;
       failuresRef.current.commit = false;
       // A transaction acknowledgement covers only its captured sequence.
-      if (!dirtyRef.current) failuresRef.current.checkpoint = false;
+      if (sequence >= checkpointResultRef.current.sequence) {
+        checkpointResultRef.current = { token: session.token, sequence };
+        failuresRef.current.checkpoint = false;
+      }
       updateSaveFailure();
       return result;
     }).catch(error => {
@@ -691,6 +750,7 @@ export function PlannerProvider({ children }) {
     let bootstrapRun = null;
     let queuedHint;
     let token;
+    let released = true;
     let waitedForOwner = false;
     const current = expected => !disposed && epoch === expected && !!leaseRef.current?.ownsLock;
     const applyResult = (result, expected) => {
@@ -698,7 +758,7 @@ export function PlannerProvider({ children }) {
         if (result.status === 'ready') repository.finishSync({ session: result.session, sequence: 0, wrapper: result.wrapper });
         return;
       }
-      adoptRecoveries(result.recoveries);
+      adoptRecoveries(result.recoveries, result.wrapper?.state);
       if (!result.wrapper) exposeReleasedConflicts(null);
       if (result.wrapper) {
         hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
@@ -712,6 +772,7 @@ export function PlannerProvider({ children }) {
         headRevisionRef.current = result.headRevision;
         acquiredStateRef.current = result.wrapper.state;
         sequenceRef.current = 0; dirtyRef.current = false;
+        checkpointResultRef.current = { token: result.session.token, sequence: 0 };
         blockedRef.current = false; recoveryRef.current = null; predecessorRef.current = null;
         setRecoveryRaw(null); setStorageProblem(null); setPendingPredecessor(null);
         failuresRef.current = { checkpoint: false, commit: false }; setSaveFailed(false);
@@ -756,7 +817,7 @@ export function PlannerProvider({ children }) {
       try {
         const loaded = await repository.read();
         if (disposed || epoch !== expected || leaseRef.current?.ownsLock) return;
-        adoptRecoveries(loaded.recoveries);
+        adoptRecoveries(loaded.recoveries, loaded.wrapper?.state);
         if (loaded.wrapper) {
           hasWorkspaceSnapshotRef.current = true; setHasWorkspaceSnapshot(true);
           recoveryRef.current = null; setRecoveryRaw(null); setStorageProblem(null); setSaveFailed(false);
@@ -773,13 +834,16 @@ export function PlannerProvider({ children }) {
       }
     };
     const acquire = () => {
+      // pageshow and visibilitychange may both fire for the same restoration.
+      if (disposed || !released) return;
+      released = false;
       ++epoch;
-      token = crypto.randomUUID();
+      token = null;
       sessionRef.current = null; predecessorRef.current = null;
       leaseRef.current?.release();
       setOwnership('pending');
       leaseRef.current = createWorkspaceLease({
-        onAcquire: async () => { await Promise.resolve(); setCanReset(true); await bootstrap(); },
+        onAcquire: async () => { token = createWorkspaceToken(); await Promise.resolve(); setCanReset(true); await bootstrap(); },
         onStatus: status => {
           if (status === 'writer') { if (sessionRef.current && !blockedRef.current) setOwnership('writer'); }
           else { if (status === 'readonly') waitedForOwner = true; setOwnership(status); if (status === 'readonly' || status === 'unsupported' || status === 'unavailable') void readerRefresh(); }
@@ -787,7 +851,14 @@ export function PlannerProvider({ children }) {
       });
     };
     const release = () => {
+      // A hidden tab may then receive pagehide/unmount. Do not abort the final
+      // already-created IDB transaction on the second lifecycle notification.
+      if (released) return;
+      released = true;
       clearTimeout(saveRef.current);
+      checkpointQueueRef.current = null;
+      checkpointRunRef.current = null;
+      checkpointQueuedRef.current = false;
       ++epoch;
       const session = sessionRef.current;
       if (session && leaseRef.current?.ownsLock) {
@@ -796,7 +867,9 @@ export function PlannerProvider({ children }) {
         const whole = !sameContent(snapshot, acquiredStateRef.current);
         if (fields.length || whole) releasedDraftsRef.current.push({ snapshot, fields, whole });
         const saved = repository.finishSync({ session, sequence: sequenceRef.current, wrapper: { version: SCHEMA_VERSION, state: snapshot } });
-        if (!saved.ok) { retainUnsaved(snapshot); setSaveFailed(true); }
+        // The sync bridge is optional. IDB remains authoritative when the
+        // legacy source already occupies localStorage or storage is denied.
+        if (!saved.ok && !saved.optional) { retainUnsaved(snapshot); setSaveFailed(true); }
       } else repository.close();
       sessionRef.current = null;
       savingRef.current = null;
@@ -807,28 +880,34 @@ export function PlannerProvider({ children }) {
       setOwnership('pending');
     };
     const onPageShow = event => { if (event.persisted) { if (!leaseRef.current?.ownsLock) void readerRefresh(); acquire(); } };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') release();
+      else acquire();
+    };
     const onStorage = event => {
       if (event.key?.startsWith(JOURNAL_PREFIX)) {
         const hint = { key: event.key, raw: event.newValue };
         queuedHint = hint;
         if (leaseRef.current?.ownsLock && !sessionRef.current) void bootstrap(hint);
-        else void repository.archiveJournal(hint).then(() => leaseRef.current?.ownsLock ? repository.read().then(value => adoptRecoveries(value.recoveries)) : readerRefresh()).catch(() => {});
+        else void repository.archiveJournal(hint).then(() => leaseRef.current?.ownsLock ? repository.read().then(value => adoptRecoveries(value.recoveries, getWorkspaceSnapshot())) : readerRefresh()).catch(() => {});
       } else if (event.key === WORKSPACE_NOTICE) {
         if (!leaseRef.current?.ownsLock) void readerRefresh();
       } else if (event.key === LEGACY_WORKSPACE_KEY && event.newValue !== null) {
         // An old protocol client can no longer replace IDB canonical content.
-        void repository.archiveLegacy(event.newValue).then(() => repository.read()).then(value => adoptRecoveries(value.recoveries)).catch(() => {});
+        void repository.archiveLegacy(event.newValue).then(() => repository.read()).then(value => adoptRecoveries(value.recoveries, getWorkspaceSnapshot())).catch(() => {});
       }
     };
     acquire();
     window.addEventListener('pagehide', release);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       disposed = true;
       window.removeEventListener('pagehide', release);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       bootstrapRef.current = null;
       release();
     };
@@ -911,8 +990,8 @@ export function PlannerProvider({ children }) {
     [state.priorities]);
 
   const value = useMemo(
-    () => ({ state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
-    [state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
+    () => ({ state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, recoveryCopies, dismissRecoveryCopy, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats }),
+    [state, dispatch, canUndo, canRedo, saveFailed, hasWorkspaceSnapshot, canEdit, canReset, ownership, recoveryRaw, storageProblem, pendingPredecessor, recoverInterruptedWorkspace, exportStoredWorkspace, unsavedWorkspaces, recoveryCopies, dismissRecoveryCopy, draftEpoch, stageTaskDraft, commitTaskDraft, getWorkspaceSnapshot, resetWorkspace, getBucketsForPlan, getTasksForBucket, getTasksForPlan, getArchivedTasks, getArchivedPlans, getPriorities, applyFilters, hasActiveFilters, getPlanStats]
   );
 
   return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;
