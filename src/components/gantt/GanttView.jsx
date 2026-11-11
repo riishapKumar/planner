@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { usePlanner } from '../../context/PlannerContext';
 import { parseISO, format, differenceInDays, addDays, eachDayOfInterval, startOfDay, isSameDay } from 'date-fns';
@@ -7,6 +7,8 @@ import { EmptyState } from '../ui/EmptyState';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
 import { checklistProgress } from '../../utils/helpers';
 import { safeColor } from '../../utils/colors';
+import { resizeTaskDates } from '../../utils/ganttResize';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 const ZOOM_LEVELS = [
   { key: 'week', label: 'Week', pxPerDay: 48 },
@@ -81,7 +83,13 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
   const pColor = safeColor(priority?.color);
   const today = new Date();
   const [tooltip, setTooltip] = useState(false);
-  const [dragDx, setDragDx] = useState(0);          // visual offset only
+  const [dragPreview, setDragPreview] = useState(null);
+  const [resizeAnnouncement, setResizeAnnouncement] = useState('');
+  const [tooltipPosition, setTooltipPosition] = useState({ left: 0, top: 32 });
+  const rowRef = useRef(null);
+  const barRef = useRef(null);
+  const tooltipRef = useRef(null);
+  const dragDx = dragPreview?.mode === 'move' ? dragPreview.dx : 0;
   const dragRef = useRef({ active: false, pointerId: null, startX: 0, moved: false, dx: 0 });
   const suppressClickRef = useRef(false);
 
@@ -97,19 +105,58 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
     if (!dragRef.current.active) return;
     dragRef.current.active = false;
     suppressClickRef.current = true;
-    setDragDx(0);
+    setDragPreview(null);
   };
+  // A pointer gesture can retain capture while focus is on the timeline in
+  // WebKit. Register with the shared Escape stack instead of relying on focus.
+  useEscapeClose(!!dragPreview, cancelDrag);
 
-  // Only a primary mouse press reschedules. Touch/pen retain browser scrolling
-  // and open the existing editor on tap. Native click activation handles mouse,
-  // Enter and Space once; pointerup never opens a second copy of the editor.
-  const dragHandlers = {
+  // A date/zoom change outside this gesture invalidates its captured snapshot.
+  useEffect(() => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    suppressClickRef.current = true;
+    setDragPreview(null);
+  }, [task.startDate, task.dueDate, pxPerDay]);
+
+  useLayoutEffect(() => {
+    if (!tooltip && !dragPreview) return;
+    const scrollViewport = rowRef.current?.closest('[aria-label="Gantt timeline"]');
+    const position = () => {
+      const row = rowRef.current?.getBoundingClientRect();
+      const bar = barRef.current?.getBoundingClientRect();
+      const popup = tooltipRef.current?.getBoundingClientRect();
+      const viewport = scrollViewport?.getBoundingClientRect();
+      if (!row || !bar || !popup || !viewport || !popup.width) return;
+      // Dates and duration must remain readable when an edge is near either
+      // side of the scroll viewport. Reposition above the row if needed too.
+      const left = Math.max(viewport.left + 8, Math.min(bar.left + bar.width / 2, viewport.right - popup.width - 8));
+      const top = row.bottom + popup.height + 4 <= viewport.bottom ? row.bottom + 4 : Math.max(viewport.top + 8, row.top - popup.height - 4);
+      setTooltipPosition({ left: left - row.left, top: top - row.top });
+    };
+    position();
+    window.addEventListener('resize', position);
+    scrollViewport?.addEventListener('scroll', position);
+    return () => {
+      window.removeEventListener('resize', position);
+      scrollViewport?.removeEventListener('scroll', position);
+    };
+  }, [tooltip, dragPreview, task.startDate, task.dueDate, pxPerDay]);
+
+  // The body remains mouse-drag/touch-scroll. Explicit sibling edge buttons
+  // opt into touch resizing; there are no interactive controls inside a button.
+  const dragHandlers = (mode = 'move') => ({
     onPointerDown: (e) => {
+      if (dragRef.current.active) return;
       suppressClickRef.current = false;
-      if (e.pointerType !== 'mouse' || e.button !== 0 || e.isPrimary === false) return;
+      setResizeAnnouncement('');
+      if ((mode === 'move' && e.pointerType !== 'mouse') || e.button !== 0 || e.isPrimary === false) return;
       e.stopPropagation();
-      dragRef.current = { active: true, pointerId: e.pointerId, startX: e.clientX, moved: false, dx: 0 };
-      setDragDx(0);
+      // Keep the control discoverable after a gesture without scrolling the
+      // timeline on press. Cancellation itself does not depend on focus.
+      e.currentTarget.focus({ preventScroll: true });
+      dragRef.current = { active: true, pointerId: e.pointerId, startX: e.clientX, moved: false, dx: 0, mode, scale: pxPerDay, task };
+      setDragPreview({ mode, dx: 0, days: 0 });
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     },
     onPointerMove: (e) => {
@@ -117,17 +164,22 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
       const dx = e.clientX - dragRef.current.startX;
       dragRef.current.dx = dx;
       if (Math.abs(dx) > 3) dragRef.current.moved = true;
-      setDragDx(dx);
+      setDragPreview({ mode: dragRef.current.mode, dx, days: Math.round(dx / dragRef.current.scale) });
     },
     onPointerUp: (e) => {
       if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
-      const { dx, moved } = dragRef.current;
+      const { dx, moved, mode: operation, scale, task: original } = dragRef.current;
       dragRef.current.active = false;
-      setDragDx(0);
+      setDragPreview(null);
       try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
       if (moved) {
         suppressClickRef.current = true;
-        shiftDates(Math.round(dx / pxPerDay));
+        const days = Math.round(dx / scale);
+        if (operation === 'move') shiftDates(days);
+        else {
+          const dates = resizeTaskDates(original, operation, days);
+          if (dates) dispatch({ type: 'UPDATE_TASK', payload: { id: original.id, ...dates } });
+        }
       }
     },
     // Abort cleanly if the browser cancels the pointer (touch gesture, focus
@@ -135,7 +187,19 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
     // next click commits an unintended reschedule.
     onPointerCancel: cancelDrag,
     onLostPointerCapture: cancelDrag,
+    onKeyDown: (e) => {
+      if (mode !== 'move' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault(); e.stopPropagation();
+        const days = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 7 : 1);
+        const dates = resizeTaskDates(task, mode, days);
+        if (dates) {
+          dispatch({ type: 'UPDATE_TASK', payload: { id: task.id, ...dates } });
+          setResizeAnnouncement(`${task.title}: start ${dates.startDate}, due ${dates.dueDate}, ${differenceInDays(parseISO(dates.dueDate), parseISO(dates.startDate)) + 1} days`);
+        }
+      }
+    },
     onClick: (e) => {
+      if (mode !== 'move') { e.preventDefault(); e.stopPropagation(); return; }
       // A released drag can synthesize click. Keyboard clicks have detail=0
       // and must keep working even after a cancelled pointer gesture.
       if (suppressClickRef.current && e.detail !== 0) {
@@ -146,7 +210,7 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
       suppressClickRef.current = false;
       onTaskClick(task);
     },
-  };
+  });
 
   const taskName = `Open timeline task: ${task.title}${task.completed ? ', completed' : ''}`;
 
@@ -158,7 +222,7 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
     const left = differenceInDays(dueD, minDate) * pxPerDay;
     return (
       <div className="relative h-8 w-full flex items-center">
-        <button {...dragHandlers}
+        <button {...dragHandlers()}
           aria-label={`${taskName}, due ${task.dueDate}`}
           className="absolute w-8 h-8 flex items-center justify-center hover:scale-110 cursor-pointer md:cursor-grab md:active:cursor-grabbing touch-auto select-none"
           style={{ left: left + (pxPerDay - 32) / 2, transform: `translateX(${dragDx}px)` }}
@@ -169,10 +233,12 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
     );
   }
 
-  const startD = task.startDate ? parseISO(task.startDate) : parseISO(task.dueDate);
-  const endD = task.dueDate ? parseISO(task.dueDate) : parseISO(task.startDate);
+  const resized = dragPreview && dragPreview.mode !== 'move' ? resizeTaskDates(task, dragPreview.mode, dragPreview.days) : null;
+  const startD = parseISO(resized?.startDate || task.startDate);
+  const endD = parseISO(resized?.dueDate || task.dueDate || task.startDate);
   const left = Math.max(0, differenceInDays(startD, minDate)) * pxPerDay;
-  const width = Math.max(pxPerDay, (differenceInDays(endD, startD) + 1) * pxPerDay);
+  const duration = Math.max(1, differenceInDays(endD, startD) + 1);
+  const width = duration * pxPerDay;
   const overdue = !task.completed && task.dueDate && task.dueDate < format(today, 'yyyy-MM-dd');
 
   const barColor = task.completed ? '#9ca3af' : overdue ? '#ef4444' : pColor;
@@ -180,17 +246,18 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
   const pct = checkTotal ? Math.round((checkDone / checkTotal) * 100) : (task.completed ? 100 : 0);
 
   return (
-    <div className="relative h-8 w-full flex items-center">
+    <div ref={rowRef} className="group/gantt relative h-8 w-full flex items-center">
       <button
-        {...dragHandlers}
-        onMouseEnter={() => setTooltip(true)}
+        ref={barRef}
+        {...dragHandlers()}
+        onMouseEnter={() => setTooltip('move')}
         onMouseLeave={() => setTooltip(false)}
-        onFocus={() => setTooltip(true)}
+        onFocus={() => setTooltip('move')}
         onBlur={() => setTooltip(false)}
         aria-label={taskName}
-        className="absolute h-6 rounded-full flex items-center px-2 gap-1.5 hover:opacity-90 overflow-hidden cursor-pointer md:cursor-grab md:active:cursor-grabbing touch-auto select-none"
+        className="absolute h-6 rounded-full flex items-center px-4 gap-1.5 hover:opacity-90 overflow-hidden cursor-pointer md:cursor-grab md:active:cursor-grabbing touch-auto select-none"
         style={{ left, width, backgroundColor: barColor + '25', border: `1.5px solid ${barColor}`, transform: `translateX(${dragDx ?? 0}px)` }}
-        title="Drag to reschedule"
+        title="Drag to move this task. Drag its edges to change duration."
       >
         {/* Bound the progress tint: 40% made arbitrary black/white priorities
             lower title contrast below AA even with a neutral foreground. */}
@@ -199,12 +266,30 @@ function GanttBar({ task, minDate, pxPerDay, onTaskClick }) {
         <span className={`relative z-10 text-[10px] font-semibold truncate text-gray-800 dark:text-gray-100 ${task.completed ? 'line-through' : ''}`}>{task.title}</span>
       </button>
 
-      {tooltip && (
-        <div className="absolute z-50 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 text-xs w-52 pointer-events-none"
-          style={{ left: left + width / 2, top: 32 }}>
+      {['start', 'end'].map(edge => (
+        <button key={edge} type="button" {...dragHandlers(edge)}
+          aria-label={`Resize ${edge === 'start' ? 'start' : 'due'} date: ${task.title}`}
+          title={`Drag to change the ${edge === 'start' ? 'start' : 'due'} date. Arrow keys adjust one day; Shift adjusts one week.`}
+          onMouseEnter={() => setTooltip(edge)} onMouseLeave={() => setTooltip(false)}
+          onFocus={() => setTooltip(edge)} onBlur={() => setTooltip(false)}
+          className="group absolute top-0 z-10 h-8 w-6 flex items-center justify-center rounded-full cursor-ew-resize touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          style={{ left: edge === 'start' ? left - (width < 32 ? 24 : 6) : left + width - (width < 32 ? 0 : 18), transform: `translateX(${dragDx}px)` }}>
+          <span aria-hidden="true"
+            className={`w-3 h-6 border-y-2 opacity-0 transition-opacity duration-150 group-hover/gantt:opacity-50 group-focus-visible:opacity-100 ${edge === 'start' ? 'rounded-l-full border-l-2' : 'rounded-r-full border-r-2'}`}
+            style={{ borderColor: barColor, backgroundColor: barColor + '18', opacity: tooltip === edge || dragPreview?.mode === edge ? 1 : undefined }} />
+        </button>
+      ))}
+      <span role="status" className="sr-only">
+        {dragPreview ? `${task.title}: ${format(startD, 'MMM d, yyyy')} to ${format(endD, 'MMM d, yyyy')}, ${duration} ${duration === 1 ? 'day' : 'days'}` : resizeAnnouncement}
+      </span>
+
+      {(tooltip || dragPreview) && (
+        <div ref={tooltipRef} role="tooltip" className="absolute z-50 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-3 text-xs w-52 pointer-events-none"
+          style={tooltipPosition}>
           <p className="font-semibold mb-1">{task.title}</p>
-          {task.startDate && <p className="text-gray-500 dark:text-gray-400">Start: {format(parseISO(task.startDate), 'MMM d, yyyy')}</p>}
-          {task.dueDate && <p className={overdue ? 'text-red-700 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}>Due: {format(parseISO(task.dueDate), 'MMM d, yyyy')}</p>}
+          <p className="text-gray-500 dark:text-gray-400">Start: {format(startD, 'MMM d, yyyy')}</p>
+          <p className={overdue ? 'text-red-700 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}>Due: {format(endD, 'MMM d, yyyy')}</p>
+          <p className="font-medium text-gray-700 dark:text-gray-200">Duration: {duration} {duration === 1 ? 'day' : 'days'}</p>
           {priority && (
             <p className="mt-1 font-medium text-gray-800 dark:text-gray-100 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: safeColor(pColor) }} />

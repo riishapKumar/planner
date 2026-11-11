@@ -170,6 +170,72 @@ describe('Gantt rows and timeline range', () => {
   });
 });
 
+describe('Gantt duration edge handles', () => {
+  const edge = name => screen.getByRole('button', { name: `Resize ${name} date: Ship the timeline` });
+
+  it('previews a new due date and commits one change on release without opening the editor', () => {
+    const { dispatch, onTaskClick } = setup();
+    const handle = edge('due');
+    fireEvent.pointerDown(handle, mouse());
+    expect(handle).toHaveFocus();
+    fireEvent.pointerMove(handle, mouse({ clientX: 144 }));
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('4 days');
+    fireEvent.pointerUp(handle, mouse({ clientX: 144 }));
+    fireEvent.click(handle, { detail: 1 });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'UPDATE_TASK', payload: { id: 'dated', startDate: '2028-02-28', dueDate: '2028-03-02' } });
+    expect(onTaskClick).not.toHaveBeenCalled();
+  });
+
+  it('moves only the start edge, and prevents it crossing the due date', () => {
+    const { dispatch } = setup();
+    const handle = edge('start');
+    fireEvent.pointerDown(handle, mouse());
+    fireEvent.pointerMove(handle, mouse({ clientX: 320 }));
+    fireEvent.pointerUp(handle, mouse({ clientX: 320 }));
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'UPDATE_TASK', payload: { id: 'dated', startDate: '2028-02-29', dueDate: '2028-02-29' } });
+  });
+
+  it.each(['pointerCancel', 'lostPointerCapture'])('cancels edge resizing on %s', event => {
+    const { dispatch } = setup();
+    const handle = edge('due');
+    fireEvent.pointerDown(handle, mouse());
+    fireEvent.pointerMove(handle, mouse({ clientX: 188 }));
+    fireEvent[event](handle, mouse());
+    fireEvent.pointerUp(handle, mouse());
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('supports keyboard resizing and week-sized adjustments without nesting buttons', async () => {
+    const { dispatch, onTaskClick } = setup();
+    const handle = edge('due');
+    handle.focus();
+    await userEvent.setup().keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'UPDATE_TASK', payload: { id: 'dated', startDate: '2028-02-28', dueDate: '2028-03-07' } });
+    expect(handle.parentElement.closest('button')).toBeNull();
+    expect(onTaskClick).not.toHaveBeenCalled();
+  });
+
+  it('allows explicit touch-handle resizing while body touch gestures remain scroll-only', () => {
+    const { dispatch } = setup();
+    const handle = edge('due');
+    fireEvent.pointerDown(handle, mouse({ pointerType: 'touch' }));
+    fireEvent.pointerMove(handle, mouse({ pointerType: 'touch', clientX: 122 }));
+    fireEvent.pointerUp(handle, mouse({ pointerType: 'touch', clientX: 122 }));
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'UPDATE_TASK', payload: { id: 'dated', startDate: '2028-02-28', dueDate: '2028-03-01' } });
+  });
+
+  it('cancels an edge gesture with Escape', () => {
+    const { dispatch } = setup();
+    const handle = edge('due');
+    fireEvent.pointerDown(handle, mouse());
+    fireEvent.pointerMove(handle, mouse({ clientX: 188 }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.pointerUp(handle, mouse());
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});
+
 describe('Gantt progress tint contrast', () => {
   // jsdom cannot paint. This rendered class contract plus color composition
   // protects the browser reproduction documented in docs/phase0-gantt.md.
