@@ -164,7 +164,7 @@ describe('completed states do not fade their own text', () => {
   it('a completed Gantt bar keeps its title out of a faded subtree', () => {
     seed({ view: 'gantt', tasks: { t1: task({ completed: true }) } });
     render(<App />);
-    const bars = screen.getAllByTitle('Drag to reschedule');
+    const bars = screen.getAllByRole('button', { name: /^Open timeline task:/ });
     expect(bars.length).toBeGreaterThan(0);
     for (const bar of bars) expect(fadingAncestors(bar), 'completed Gantt bar is faded').toEqual([]);
   });

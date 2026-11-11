@@ -8,6 +8,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { Modal } from '../ui/Modal';
 import { PriorityBadge } from '../ui/PriorityBadge';
 import { ViewSwitcher } from '../ui/ViewSwitcher';
+import { DatePicker } from '../ui/DatePicker';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MOBILE_QUERY = '(max-width: 767px)';
@@ -95,7 +96,8 @@ export function ScheduleView({ onTaskClick, taskDetailOpen = false }) {
         <ViewSwitcher />
         <div className="flex items-center gap-2">
           <button onClick={() => changeMonth(-1)} aria-label="Previous month" className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 transition-colors"><ChevronLeft size={16} /></button>
-          <span aria-live="polite" className="text-sm font-semibold text-gray-800 dark:text-gray-200 min-w-32 text-center">{format(date, 'MMMM yyyy')}</span>
+          <DatePicker value={format(date, 'yyyy-MM-dd')} placeholder="Schedule month" monthOnly compact
+            onChange={value => { setOverflowDate(null); setDate(parseISO(value)); }} />
           <button onClick={() => changeMonth(1)} aria-label="Next month" className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 transition-colors"><ChevronRight size={16} /></button>
         </div>
         <button onClick={() => { setOverflowDate(null); setDate(new Date()); }} className="px-3 py-1.5 text-xs bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-medium">Today</button>

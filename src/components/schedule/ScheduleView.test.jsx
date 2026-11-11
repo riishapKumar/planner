@@ -43,6 +43,25 @@ function viewport(mobile) {
   };
 }
 
+describe('Schedule shared month and year picker', () => {
+  it('jumps to a chosen year/month without modifying any task dates', async () => {
+    viewport(false);
+    seed();
+    const user = userEvent.setup();
+    render(<App />);
+    const originalTasks = JSON.parse(localStorage.getItem('planner_v1')).state.tasks;
+    await user.click(screen.getByRole('button', { name: 'Schedule month: February 2028' }));
+    await user.click(screen.getByRole('button', { name: '2028. Choose a different year' }));
+    await user.click(screen.getByRole('button', { name: '2030', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'March 2030', exact: true }));
+    expect(screen.getByRole('button', { name: 'Schedule month: March 2030' })).toHaveFocus();
+    expect(screen.getByText('No scheduled tasks this month')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('planner_v1')).state.tasks).toEqual(originalTasks);
+    await user.click(screen.getByRole('button', { name: 'Today', exact: true }));
+    expect(screen.getByRole('button', { name: 'Schedule month: February 2028' })).toBeInTheDocument();
+  });
+});
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
