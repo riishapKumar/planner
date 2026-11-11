@@ -3,8 +3,14 @@
 The canonical workspace is IndexedDB. A native Web Lock by itself is insufficient:
 Chromium was observed granting B ownership before B's localStorage cache received
 A's successful write. The former recipient ignored the late event and saved OLD
-over X. The original traces and intentionally failing regression remain in project
-history; this protocol supplies the missing durable ownership witness.
+over X. The durable head and session checkpoints are now read and the successor
+session claimed in one IndexedDB transaction; localStorage freshness is not the
+handoff authority.
+
+This documents the correction candidate after the review of `1c0893f`. Its
+crash-recovery and retention changes supersede the earlier requirement for a
+final localStorage journal on every handoff. Earlier test counts are historical;
+current acceptance remains in [the entry-gate report](phase0-readiness.md).
 
 ## Storage and API seam
 
@@ -12,153 +18,187 @@ history; this protocol supplies the missing durable ownership witness.
 seeding and browser-storage capabilities. `PlannerProvider` supplies schema-6
 migration/normalization through `createPlannerRepository`. Its public seam is:
 
-- `acquire({token,isCurrent,journalHint,allowLegacyInitialization})`: transactionally
-  resolve a predecessor and open a session, or return a read-only recovery state.
-- `read()`: canonical head and durable recovery copies, without claiming ownership. It may archive old interrupted/unknown evidence; it never changes the canonical head.
-- `commit({session,sequence,expectedHeadRevision,wrapper})`: conditional transaction;
-  resolve only on completion, reject aborts and ended/stale sessions.
-- `checkpointSync(...)`: reserve/check the exact current exit snapshot while visible.
-- `finishSync(...)`: write the final snapshot once, stop/close async work; no await
-  during pagehide is part of the safety proof.
-- `resolveInterrupted(...)`: explicit archive-before-resume decision.
-- `archiveJournal(...)`, `archiveLegacy(...)`: preserve late/old-client data without
-  making it canonical.
-- `reset()`, `exportStored()`, `close()`: preserve raw recovery, avoid legacy
-  resurrection and support emergency actions outside the provider.
+- `acquire({token,isCurrent,journalHint,allowLegacyInitialization})`: read the
+  predecessor's durable data and atomically open the next session, or return
+  read-only recovery when canonical/ownership records cannot be validated.
+- `read()`: read the canonical head and available recovery copies without
+  ownership; archive late/unknown journals without promoting them.
+- `commit({session,sequence,expectedHeadRevision,wrapper})`: conditionally save
+  the canonical head; acknowledge only transaction completion.
+- `checkpoint({session,sequence,wrapper})`: asynchronously acknowledge a
+  draft-aware checkpoint in the current IndexedDB session.
+- `checkpointSync(...)`: an optional localStorage bridge API; the provider
+  does not serialize or write the workspace there for each input event.
+- `finishSync(...)`: start the final IndexedDB checkpoint transaction while the
+  connection is open, attempt one optional immutable exit journal, and close
+  gracefully. Its returned promise is not awaited during lifecycle release.
+- `resolveInterrupted(...)`, `archiveJournal(...)`, `archiveLegacy(...)`:
+  preserve explicit recovery decisions and old-client data without replaying
+  late content over the current head.
+- `dismissRecovery(id)`: transactionally replace a recovery row with a compact
+  dismissal record; completion precedes removal from the UI.
+- `reset()`, `exportStored()`, `close()`: preserve readable evidence, avoid
+  legacy resurrection and support emergency actions outside the provider.
 
-Database `planner-workspaces`, store version 1, has three stores:
+Database `planner-workspaces`, store version **1**, still has three stores.
+Ordinary workspace and plan exports remain schema **6**; no canonical field or
+backup format changes for these corrections.
 
 | Store | Record |
 |---|---|
 | `heads` | `{id:workspaceId,wrapper:{version:6,state},revision,generation,session:token|null}` |
-| `sessions` | `{id:token,token,workspaceId,generation,baseRevision,savedSequence,status}` plus final/interrupted provenance |
-| `recoveries` | unique ID, workspace ID, reason/kind, original raw bytes and/or canonical snapshot, session/head provenance |
+| `sessions` | `{id:token,token,workspaceId,generation,baseRevision,savedSequence,status,checkpoint:{sequence,wrapper}}` while active; compact provenance after ending |
+| `recoveries` | workspace-scoped ID, reason/kind, original raw bytes and/or canonical snapshot, source provenance; compact dismissal records omit payloads |
 
-The production caller must hold its live native lease for acquisition, mutation,
-recovery decisions and reset; reads/exports do not require ownership.
+The production caller holds its live native lease for acquisition, mutation,
+recovery decisions and reset. Reading/exporting and dismissing a separate recovery
+copy do not grant ownership or change the canonical head.
 
-The initial workspace ID is `local-default`. All journal scans/exports are scoped
-to the exact encoded workspace prefix; another workspace does not become an orphan
-or leak into this workspace's raw export. Only the default workspace migrates the
-historical `planner_v1` source. Opaque repository revisions are concurrency tokens;
-entity `updatedAt` timestamps are not.
+The initial workspace ID is `local-default`. Journal scans, cleanup, exports and
+retention are scoped to the exact workspace. Only the default workspace migrates
+`planner_v1`. Revisions/session IDs are opaque concurrency tokens, not
+`updatedAt` timestamps. `createWorkspaceToken` uses native `crypto.randomUUID`
+when available and otherwise secure `crypto.getRandomValues`; the latter also
+works on plain HTTP. This prevents startup crashes without granting edit permission
+on an insecure origin or replacing Web Locks with weaker coordination.
 
-A localStorage journal key is `planner_final_v1:<encodedWorkspaceId>:<token>`:
+An optional localStorage exit bridge uses
+`planner_final_v1:<encodedWorkspaceId>:<token>`:
 
 ```js
 {
-  protocol: 1, final: false /* later written once as true */,
+  protocol: 1, final: true,
   workspaceId, token, generation, baseRevision, sequence,
   wrapper: { version: 6, state }
 }
 ```
 
-Active checkpoints may change this key while final is false. After successful
-final:true it is immutable and this repository rejects further commits for that
-token. A receiver accepts only matching session/workspace/generation/base revision,
-a safe sequence at least as new as the saved sequence, and a valid canonical
-wrapper. Request events, caches, elapsed time and absent keys are not witnesses.
+A successful final write is immutable for that repository session. The receiver
+requires matching workspace/token/generation/base revision, a valid canonical
+wrapper, and a safe sequence at least as new as the predecessor's saved sequence.
+It uses the bridge only when its sequence is **strictly newer** than both the
+saved head and chosen valid IndexedDB checkpoint. Equal-sequence content never
+replaces the already acknowledged canonical head. Events, stale caches, absent
+keys and timeouts do not establish ownership.
 
-## Handoff proof
+## Handoff and lifecycle
 
-1. A obtains the native lock and reads the canonical head in an IndexedDB
-   transaction. It commits session A as OPEN **before** controls become editable.
-   Acquisition cancellation either aborts that transaction or supplies an exact
-   no-edit final checkpoint for a committed but unpublished session.
-2. Every owned action projects synchronously once through the existing undoable
-   reducer. Focused text is staged synchronously. Checkpoints, saves and exports
-   materialize that combined snapshot. A delayed React effect cannot replace it.
-3. Normal saves use compare-and-swap on the head revision and session. The session
-   remains OPEN after a save because later keystrokes can still be uncommitted.
-4. On navigation/unmount, A synchronously writes final:true with its newest
-   snapshot/sequence, then stops async saves, closes IDB and releases the lock.
-   No promise callback after freeze is required for this write.
-5. B's native grant does not enable editing. If durable session A is still OPEN,
-   B must see its validated final bytes. A stale cache/missing key/nonfinal
-   checkpoint keeps B read-only. An exact storage-event payload can supply those
-   bytes; the event itself never grants ownership.
-6. B atomically consumes the final snapshot, marks A sealed, and commits OPEN
-   session B. Only transaction completion plus a still-current native lease
-   publishes edit permission. A late commit cannot overwrite B: its token/revision
-   no longer matches and an ended token is locally rejected as well.
-7. Only after that durable acknowledgement may A's final journal key be removed.
-   If B never sees A and both documents disappear, B has never become an editor;
-   the open fence and unique journal remain for the next document.
+1. A obtains the native lock. One IndexedDB transaction creates OPEN session A
+   with an initial checkpoint before controls become editable.
+2. Owned actions project once through the undoable reducer; focused input stages
+   synchronously. The provider coalesces an input burst into a checkpoint and
+   keeps only one checkpoint in flight. If newer input arrives, it schedules the
+   latest snapshot after that transaction settles. Intermediate queued snapshots
+   are not each serialized into localStorage.
+3. Canonical saves use the expected revision/session/generation and acknowledge
+   only their captured sequence. Checkpoints use the same live session fence and
+   cannot move its durable checkpoint backward. A successful older save does not
+   acknowledge newer input.
+4. On visibility becoming hidden, pagehide or unmount, A captures its newest
+   draft-aware projection. `finishSync` creates its last checkpoint transaction
+   synchronously before gracefully closing the connection and releasing the native
+   lock; already-created transactions may finish. It also attempts the optional
+   localStorage final bridge. Repeated hidden/pagehide/unmount notifications do not
+   restart or abort that finalization. No awaited callback after freeze is required.
+5. After native grant, B reads the predecessor and head in its acquisition
+   transaction. The canonical head wins at `savedSequence`; a valid durable
+   checkpoint with a greater sequence wins next; a validated final bridge may
+   win only at a still greater sequence. Invalid checkpoint/bridge evidence is
+   kept separately when relevant; a readable saved head remains usable.
+6. In that same transaction B seals A, consumes the chosen content into the head,
+   and opens its own fenced session. Only transaction completion and a current
+   native lease publish edit permission. A's stale/later calls cannot overwrite
+   B's session or revision. An existing IDB write serializes with acquisition;
+   localStorage cache order cannot roll back acknowledged IDB content.
+7. A visible tab or actual BFCache restoration reacquires through this protocol,
+   with a fresh session token for each bootstrap, including after reset. Its
+   earlier editors are invalidated. A hidden tab stays non-editable until reacquired.
 
-At the synthetic maximum safe generation the current session remains readable
-and committable, but the next acquisition blocks before consuming/deleting its
-journal. Explicit reset archives the original records and starts a valid counter
-with new session tokens; overflow never publishes an invalid owner.
+At the maximum safe generation, acquisition blocks before consuming evidence or
+publishing an invalid owner. Explicit reset starts valid counters with new tokens.
 
-## Interrupted sessions and recovery
+## Crash recovery and earlier copies
 
-A crash or denied final write can leave an OPEN session without final proof.
-There is no timeout takeover. The user may wait/reload or explicitly recover the
-last durable head. Recovery archives the head, token and all available checkpoint
-bytes before resuming. Both its durable head and a different valid checkpoint can
-be exported separately. A later final journal from that interrupted session is
-archived as a recovery copy and never replayed over current work. Unknown session
-journals are likewise retained, not treated as canonical. Once a canonical head
-exists, reads/acquisitions sweep the exact workspace journal prefix so copies
-that arrived while every document was closed remain discoverable after restart.
-The sweep is idempotent, ignores sealed/covered sessions and other workspaces,
-and never promotes old content over the current head.
+A renderer killed without lifecycle events no longer requires a final journal or
+a manual recovery click. Once its native lock is released, the next owner
+automatically restores the newest validated, acknowledged IndexedDB checkpoint
+or saved head, optionally supplemented by a strictly newer valid exit bridge.
+Unreadable/future canonical or invalid ownership records still fail closed with
+readable exports and an explicit recovery/reset path; time does not waive checks.
 
-Unacknowledged startup renders a neutral shell, with no unrelated example plans
-or fake saved-workspace export. Raw recovery remains accessible. Every workspace
-modal/drawer is unmounted on permission loss, and recovery controls/toasts remain
-outside the inert editing surface.
+Late or unknown journals are archived separately and never replayed over newer
+work. Reads/acquisitions sweep the workspace prefix, including journals that
+arrived while documents were closed. After a consume/archive transaction
+acknowledges the bytes, cleanup removes a journal only if the current key still
+contains the exact captured raw string. A concurrently changed value is retained.
+The original legacy `planner_v1` key is kept intact.
 
-Reader restoration retains earlier focused/nontext snapshots when the current
-head differs or cannot be validated/read. These in-memory candidates remain
-separate from durable repository recovery rows. Epoch changes invalidate stale
-editors; exports inside the drawer and outside inert controls include current
-focused text. Memory-only emergency copies require export before destruction.
+The UI groups equivalent archived snapshots, suppresses copies with content
+identical to the current workspace, and labels memory-only copies. Export is the
+primary action. An unexported copy requires explicit confirmation before dismissal;
+after a download starts it can be dismissed directly. Durable dismissal is
+acknowledged before removal, survives reload and stores no full snapshot in its
+tombstone. Failed dismissal retains the copy for retry. This is a local history,
+not an unlimited backup service:
 
-Reset acquires the same exclusive lock, including from ErrorBoundary. One IDB
-transaction archives the current head and visible journal/legacy raw bytes, marks
-old sessions interrupted, and creates a new canonical head. It does not clear IDB
-and then fall back to an older localStorage mirror. Old journal tokens cannot
-resurrect the reset workspace.
+- At most **10 active recovery rows** are retained per workspace.
+- At most **20 ended session rows**, with full checkpoints/journal payloads
+  removed, are retained in addition to the current open session.
+- At most **100 compact dismissal records** are retained per workspace.
+- Maintenance automatically prunes oldest excess history. Grouped UI copies
+  need not correspond one-to-one with rows. Export important copies before
+  dismissing them or accumulating more history; retention is not indefinite.
+
+Unacknowledged startup renders a neutral shell, with no example-data backup
+substituting for unreadable user content. Overlays unmount on permission loss;
+recovery controls remain outside the inert workspace. In-memory conflicts retain
+focused text but require export before destruction.
+
+Reset uses the same exclusive lock, including from ErrorBoundary. One transaction
+archives the old head and readable checkpoint/journal/legacy bytes, interrupts
+the old session and creates a fresh normalized head. The provider starts a new
+token after reset. Initial seed/reset data is normalized before persistence,
+avoiding a changed-on-reload example snapshot being shown as an earlier copy.
+Old tokens or later legacy writes cannot resurrect a reset workspace.
 
 ## Upgrade and failure boundaries
 
-Close/reload old-protocol tabs before upgrading. If a new client waited on a
-native owner but then finds no canonical IDB head, it refuses automatic legacy
-initialization. Initial migration reads legacy bytes only inside the locked
-transaction, retains their exact original raw form, and never deletes the source
-key. Later old-client localStorage writes are recovery input, never canonical.
-Missing IDB head plus same-workspace journals also blocks bootstrap; partial
-site-data deletion is not a clean empty workspace.
+Close/reload old-protocol tabs before upgrading. Schema-1–5 data migrates to schema
+6 under the native lock, retaining original readable legacy bytes. A client that
+waited for an old owner but finds no canonical head refuses automatic legacy
+initialization. Missing head plus same-workspace journals also blocks bootstrap;
+partial deletion is not an empty workspace.
 
-Malformed/future canonical versions or protocol metadata, denied/blocked IDB,
-version changes and unavailable coordination disable writes. Export covers already loaded memory and actually readable raw data; inaccessible IndexedDB bytes cannot be exported until access returns. No example-data backup substitutes for a missing snapshot.
-No production IndexedDB polyfill or localStorage canonical fallback exists.
-Checkpoint attempts while visible expose localStorage quota/denial early; retained
-legacy bytes share that capacity. A completed save acknowledges only its captured
-sequence, not newer focused input. If persistence fails, the warning/export remains;
-working memory is not promised to survive browser/process termination.
+Denied/blocked IndexedDB, version changes, malformed/future canonical records and
+unavailable coordination disable writes. Only loaded memory and actually readable
+raw data can be exported; inaccessible database bytes require restored access.
+Plain-HTTP non-localhost access remains read-only with reachable exports.
+No production IDB polyfill, localStorage canonical fallback, authentication or
+backend is added.
 
-IDB completion is an application-level commit acknowledgement. The repository
-requests strict durability; the standard defines it as a hint, not an unconditional
-power-loss guarantee. Browser eviction, manual site-data clearing, hostile
-same-origin scripts and physical-device lifecycle behavior remain explicit
-operational limits. See the [IndexedDB transaction specification](https://www.w3.org/TR/IndexedDB/#transaction-lifecycle)
+Retained legacy bytes can exhaust localStorage even when IndexedDB has capacity.
+Failure of the **optional** exit bridge alone is not a save-failure alert and does
+not force manual recovery. A failed IndexedDB checkpoint/save does show the
+saving warning and export. The remaining loss window is input not yet acknowledged
+by either the canonical save or a durable session checkpoint when the renderer
+dies, if no usable optional final bridge exists. Coalescing and graceful lifecycle
+transactions reduce that window; they do not eliminate it, especially when a
+phone kills a background tab before a transaction completes.
+
+IDB completion is an application-level acknowledgement. Strict durability is a
+browser hint, not an unconditional power-loss guarantee. Browser eviction,
+site-data clearing, same-origin scripts and physical-device lifecycle behavior
+remain explicit limits. See the [IndexedDB transaction specification](https://www.w3.org/TR/IndexedDB/#transaction-lifecycle)
 and [browser lifecycle guidance](https://web.dev/articles/bfcache).
 
-## Verification record
+## Verification scope
 
-The old cache ordering is retained as an explicit two-order provider regression:
-B cannot edit or write behind a missing final witness, then consumes X on exact
-final delivery. Repository units cover transaction-success-then-abort, revision
-and session rejection, missing/stale/future journals, interrupted/late recovery,
-raw retention, reset, namespace isolation and startup cancellation. Independent
-lifecycle probes have corresponding committed tests.
-
-Scoped native-browser checks include focused title/description reload and immediate
-navigation, real BFCache successful/failed-save/denied-reader recovery, single
-writer transfer, persistent failure export, explicit reset and the stronger case
-where B never receives A's final event before **both documents close** and a fresh
-C restores X. Final combined unit/build/lint/browser/CI results are recorded in the
-root readiness report; this document does not imply a physical-device pass or
-unconditional crash safety.
+Prior candidate results and the original cache-order reproduction remain
+historical evidence. The revised regression gates must prove automatic recovery
+after real renderer termination, newer checkpoint versus saved-head ordering,
+stale/equal/newer final bridges, hidden/visible and BFCache lifecycle, aborts,
+large workspaces with exhausted optional bridge capacity, durable dismissal,
+bounded history, reset normalization and plain-HTTP read-only exports. The
+[current entry-gate report](phase0-readiness.md) owns actual local/CI counts,
+review, explicit merge approval and resulting-main verification. This contract
+does not itself claim those gates or physical-device tests have passed.

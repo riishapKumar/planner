@@ -23,7 +23,8 @@ Source of truth: [`src/context/normalize.js`](../src/context/normalize.js) and
 The canonical local authority is IndexedDB database `planner-workspaces`, backing
 store version **1**. Its `heads` store holds this wrapper plus an opaque head
 revision, generation and durable writer-session token. `sessions` records the
-handoff fence; `recoveries` retains archived snapshots and exact original bytes.
+handoff fence and active `{sequence,wrapper}` checkpoint; `recoveries` retains
+bounded archived snapshots/original bytes and compact dismissal records.
 The current workspace ID is `local-default`. These protocol records are not task
 fields and do not appear in ordinary workspace/plan exports.
 
@@ -33,11 +34,15 @@ its exact bytes in the same transaction that creates the canonical head. The
 original key remains intact, including after reset. Older
 `planner_v1_backup_unreadable` bytes remain legacy recovery data.
 
-`planner_final_v1:<workspaceId>:<sessionToken>` is the synchronous lifecycle
-journal. Its checkpoint is mutable while `final:false`; one `final:true` write
-ends that session and makes its payload immutable. A successor consumes the
-validated final snapshot transactionally before it can edit. A missing,
-unreadable or stale nonfinal checkpoint never proves a clean handoff.
+`planner_final_v1:<encodedWorkspaceId>:<sessionToken>` is an optional synchronous
+lifecycle bridge. One `final:true` write ends that repository session and makes
+its payload immutable. The successor reads the saved head and durable session
+checkpoint in its acquisition transaction; only a validated bridge with a
+strictly newer sequence can supplement them. Missing/stale localStorage bytes
+do not block automatic recovery from readable acknowledged IndexedDB content.
+Active input checkpoints now use IndexedDB, not per-keystroke localStorage JSON.
+These are protocol metadata changes within backing store version 1; schema-6
+workspace/plan backup fields are unchanged.
 
 `planner_workspace_notice_v1` only invalidates readers. Reminder settings use
 `planner_reminders` and `planner_reminded_on`; neither participates in workspace
@@ -448,9 +453,11 @@ as older workspace backups. The canonical v5→v6 migration is explicit.
 
 The exclusive Web Lock `planner-workspace-writer-v1` serializes browser UI
 ownership. **Its grant is not edit permission or a freshness proof.** Before
-publishing permission, the owner must commit a new OPEN writer session in the
-canonical IndexedDB transaction. It cannot do so while the previous session is
-unconfirmed. Missing/denied Web Locks or IndexedDB fail closed with inert controls.
+publishing permission, the owner must transactionally resolve the predecessor's
+saved head/checkpoint and commit a new OPEN writer session in IndexedDB. Its
+native grant allows an ordinary dead session to be recovered automatically;
+localStorage cache freshness and elapsed time do not determine the chosen data.
+Missing/denied Web Locks or IndexedDB fail closed with inert controls.
 Only already loaded memory or actually readable raw data can be exported. If
 IndexedDB cannot open, its saved/recovery bytes may remain unexportable until
 access is restored; no generated example backup substitutes for them. There is
@@ -474,32 +481,55 @@ and description stay in a synchronous text overlay; save/export/checkpoint merge
 it into canonical task fields. Blur/Enter/close group history instead of recording
 every character. Import, undo/redo and deletion invalidate superseded overlays.
 
-Every mutation attempts an exact synchronous checkpoint while the tab is still
-visible, surfacing capacity/denial failures before exit. `pagehide` or unmount
-captures the newest projection and focused text, writes its final journal, ends
-the live session, aborts pending asynchronous saves, closes the database, then
-releases the native lock. It does not depend on an async pagehide callback running
-after freeze. A successor validates final bytes against the durable predecessor
-session and atomically consumes them, seals that session, and opens its own.
-Until then it remains read-only, even if its localStorage cache missed the final
-write entirely. Both previous documents may disappear without permitting a
-stale successor to overwrite that journal.
+Owned mutations schedule asynchronous draft-aware IndexedDB session checkpoints.
+The provider coalesces synchronous input bursts and allows one checkpoint in
+flight, then captures the latest queued snapshot. Transactions validate the live
+session and reject older checkpoint sequences; no per-input localStorage quota
+preflight or whole-workspace JSON serialization is required.
 
-A BFCache restoration reacquires both native ownership and the durable session
-contract. Old drafts/nontext edits that conflict with the new canonical head are
+Visibility becoming hidden, `pagehide` or unmount captures the newest projection
+and focused text. Finalization synchronously creates a last IDB checkpoint
+transaction while the connection is open, optionally writes an immutable final
+localStorage bridge, gracefully closes and releases the native lock. Already
+created IDB transactions may finish. Repeated lifecycle events do not abort or
+repeat finalization, and release does not await an async callback after freeze.
+
+Under the native lock, one successor transaction selects the canonical head at
+the predecessor's saved sequence, a valid newer IDB checkpoint when present,
+and then only a strictly newer validated final bridge. Equal-sequence content
+cannot replace the saved head. It seals the predecessor and opens the successor
+fence before editing is enabled. Session/revision checks reject stale writes;
+a delayed localStorage cache cannot roll back an acknowledged IDB save.
+
+A visible tab or BFCache restoration reacquires both native ownership and the
+durable session contract. Old drafts/nontext edits that conflict with the new canonical head are
 exported separately, including when a reader cannot validate current storage.
 The drawer closes on permission loss so it cannot obscure recovery controls on
 phones. No stale editor is automatically replayed over another owner's content.
 
 ### Recovery, migration and reset
 
-If the predecessor has no validated final journal, the app waits or offers
-**explicit** recovery of the last durable head. That choice archives its token,
-head and all available checkpoint bytes first. Later final data from an
-interrupted or unknown session is retained as a recovery copy; it never replaces
-the current head. Durable recovery records survive reload. Additional emergency
-copies retained only in a suspended tab remain memory-only until exported or
-archived; the UI does not promise that those copies survive process termination.
+A renderer killed without `pagehide` resumes automatically from its newest
+validated acknowledged IDB checkpoint or saved head after native grant; a final
+journal/manual recovery click is not required. Invalid checkpoint evidence can
+be archived while the readable head is used. Unreadable/future canonical data or
+invalid ownership records still require the explicit export/recovery/reset path;
+no timeout authorizes replacing unreadable content with examples.
+
+Later journal data from an interrupted or unknown session is archived separately,
+never replayed over the current head. A consumed/archived localStorage journal is
+removed only after durable acknowledgement and only if its raw string still
+matches the captured value. The legacy original key is retained.
+
+The "Earlier workspace copies" notice filters content identical to the current
+workspace, groups equivalent copies, and offers export or explicit dismissal.
+Dismissal of durable copies commits compact tombstones before UI removal and
+survives reload; an unexported copy asks for confirmation. Maintenance retains
+up to 10 active recovery rows, 20 compact ended session rows plus the current
+session, and 100 compact dismissal records per workspace. Oldest excess history
+is automatically pruned; archives are not unlimited backups. Emergency copies
+that exist only in a suspended tab are labeled memory-only and need export
+before destruction.
 
 Close/reload all old-protocol Planner tabs before the storage upgrade. A client
 that waited for a native owner and then finds no transactional head refuses
@@ -512,17 +542,25 @@ Malformed or future canonical versions and protocol metadata block edits and
 remain exportable. Reset requires explicit confirmation and the same exclusive
 native lock, including from the error boundary outside the provider. One
 transaction archives the old head and available journal/legacy bytes and creates
-a fresh head; old session tokens cannot resurrect the reset generation. No
-reset deletes `planner_v1` and then accidentally reloads it as canonical data.
+a fresh normalized head; each bootstrap/reset acquisition uses a new token.
+Initial seed data is likewise normalized before persistence, so reload does not
+produce a false changed-content recovery copy. Old tokens cannot resurrect the
+reset generation. No reset deletes `planner_v1` and then accidentally reloads it
+as canonical data.
 
 ### Limits
 
 - IndexedDB and the lifecycle journal are local to the browser profile/origin;
   there is no cross-device sync or collaboration service yet.
-- localStorage capacity is shared with retained legacy bytes. Checkpoint/final
-  failures surface a persistent warning and a focused-text-aware export. A
-  successful older IDB commit does not acknowledge newer input. If both writes
-  fail, remaining edits may exist only in memory; export before leaving.
+- localStorage capacity is shared with retained legacy bytes. An optional exit
+  bridge quota/denial failure alone does not show a saving alert or force manual
+  recovery while IndexedDB works. Failed IDB checkpoint/save transactions do
+  surface a warning and focused-text-aware export. Input newer than the last
+  acknowledged checkpoint/head can be lost on renderer death if no usable final
+  bridge exists; a graceful final transaction may itself be killed before ack.
+- Secure opaque protocol IDs use `crypto.randomUUID` when available or
+  `crypto.getRandomValues` otherwise. Plain-HTTP non-localhost access remains
+  read-only with exports reachable; this is not authentication or a weakened lock.
 - Browser storage can be denied, evicted or explicitly cleared. There is no
   unconditional crash/power-loss guarantee; strict transaction durability is a
   browser hint, not a hardware guarantee. Physical-device testing is separate

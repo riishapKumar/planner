@@ -40,13 +40,23 @@ A native Web Lock serializes ownership, and a durable IndexedDB writer-session
 record verifies the handoff before a waiting tab can edit. The browser's
 localStorage cache alone cannot establish that the latest save was loaded.
 
-On exit the owner synchronously finalizes its latest snapshot, including focused
-title/description and queued actions. A successor consumes validated final proof
-in a transaction before editing. Missing or invalid final proof keeps editing
-paused; export and explicit recovery of the last acknowledged workspace remain
-available. Recovery archives known data first. Late old content is kept separately,
-never replayed over newer work. Capacity/write failures are shown during editing;
-export current work before closing when a warning is present.
+During editing, asynchronous IndexedDB checkpoints include focused title/description
+and queued actions. After an ordinary renderer crash, the next owner automatically
+restores its newest validated acknowledged checkpoint or saved head in the same
+transaction that claims ownership. Hidden/pagehide/unmount capture starts a final
+checkpoint and attempts an optional synchronous exit bridge; returning visible
+reacquires ownership. A stale localStorage cache cannot replace acknowledged
+IndexedDB content. Unreadable records still require explicit recovery/reset.
+
+Earlier copies are grouped separately from the current workspace and can be
+exported or dismissed; durable dismissal survives reload. Recovery history is
+bounded and oldest excess copies are automatically pruned. Export important
+copies rather than treating this history as an unlimited backup. An optional
+exit-bridge quota failure alone does not report that IndexedDB saves failed.
+Failed IndexedDB writes do show a warning: export current work before closing.
+Input not yet acknowledged by a checkpoint/save can still be lost on a crash if
+no usable exit bridge exists. See [the persistence contract](docs/phase1-persistence.md)
+for retention and lifecycle limits.
 
 **Upgrade:** close older Planner tabs and reload them before using this version.
 Legacy `planner_v1` bytes are preserved and archived during migration; they never
@@ -63,6 +73,8 @@ migration documents that ambiguity rather than guessing or deleting duplicates.
 
 Deploy over trusted HTTPS; localhost supports development. Plain-HTTP LAN phone
 access is not a secure context and remains read-only without working Web Locks.
+Secure token generation also works when plain HTTP lacks `crypto.randomUUID`,
+so this view and readable exports remain reachable.
 The [secure-context guide](docs/secure-context.md) explains trusted-HTTPS and
 physical-device checks. Missing/denied coordination or transactional storage
 fails closed; available memory or readable raw data can still be exported. An inaccessible database may require restored access before its bytes can be exported. The app never substitutes examples or silently falls back to a stale save.

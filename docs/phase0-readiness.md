@@ -1,6 +1,9 @@
 # Phase 0 entry gates for Phase 1
 
-Status: local corrections verified on 11 November 2026. These are the lead
+Status: four further PR #19 review corrections are implemented; their fresh
+integrated verification and exact-head CI are pending. Evidence below for
+`bc9f3dc`/`6c1f084`/`1c0893f` predates these corrections and is historical, not
+acceptance of the changed candidate. These are the lead
 developer's session defaults and required evidence, not a claim of previously
 approved product policy or completed merged-main acceptance. The historical
 [bug audit](phase0-audit.md), original PR #17 records and their actual failed,
@@ -19,8 +22,10 @@ The audit demonstrated that an exclusive Web Lock can be granted before a
 Chromium renderer's localStorage cache reflects the predecessor's save.
 The correction must establish a canonical head and an acknowledged handoff;
 delays, extra retries and a late storage event alone cannot prove freshness.
-The session-selected contract below is implemented and locally verified;
-exact published-head CI and resulting-main acceptance remain separate.
+The revised contract below is implemented; complete verification of the four
+review corrections is pending. See the [persistence contract](phase1-persistence.md)
+for automatic crash recovery, bounded archives and the remaining loss window.
+Exact published-head CI and resulting-main acceptance remain separate.
 
 - [x] IndexedDB is the canonical local repository. A transaction establishes
   the current head and ownership-session record; a localStorage mirror or
@@ -28,27 +33,32 @@ exact published-head CI and resulting-main acceptance remain separate.
 - [x] While holding the native Web Lock, commit a durable open-session fence
   **before `canEdit` becomes true**. If repository access or this transaction
   fails, remain read-only with reachable status/export.
-- [x] A successor checks the durable predecessor fence before accepting edits
-  or writes. It must not load an older head and autosave it while waiting for
-  the predecessor's final content.
-- [x] Capture the closing owner's latest draft-aware snapshot synchronously
-  as an immutable final journal. Validate its predecessor/session identity,
-  base and sequence before using it. Repeated lifecycle events cannot mutate
-  an already finalized journal into different content.
-- [x] Transactionally consume the validated final journal/seal into the
-  canonical head and resolve the predecessor fence. A successor must not edit
-  until that transaction succeeds; merely seeing a journal is insufficient.
-- [x] A pending checkpoint is explicitly `final: false` and cannot seal an
-  ownership session. Exercise journal writes/capacity checks while the owner
-  is active, before relying on close/pagehide, and surface failure with export.
-  A capacity check does not guarantee a later write cannot fail.
-- [x] Missing, stale, partial, invalid or mismatched final proof fails closed.
-  Preserve canonical content and raw recovery evidence; provide export and an
-  explicitly confirmed manual recovery/archive path. Never clear an unresolved
-  fence because a timeout elapsed or replace unreadable content with seed data.
+- [x] A native-granted successor reads the saved head and predecessor's durable
+  IDB checkpoint and claims its own fence in one transaction. Restore a valid
+  newer checkpoint automatically after ordinary renderer termination; the head
+  wins at its already acknowledged sequence. Do not load/autosave stale content.
+- [x] Coalesce active draft-aware checkpoints asynchronously in IndexedDB with
+  one in flight. LocalStorage per-input quota checks are no longer required.
+  The optional immutable final bridge is accepted only when validated and
+  strictly newer than the chosen IDB content; a missing bridge alone is not a
+  manual-recovery or save-failure condition.
+- [x] Hidden/pagehide/unmount capture starts the final IDB checkpoint transaction
+  synchronously before graceful close/native release, without awaiting frozen
+  callbacks. Repeated notifications finalize once; visible/BFCache restoration
+  reacquires with a fresh token. Only acknowledged data is promised after a crash.
+- [x] Unreadable/future canonical content or invalid ownership authority fails
+  closed with readable exports and explicit recovery/reset. Invalid checkpoint
+  evidence can be archived while the validated saved head is used. Never waive
+  authority checks because a timeout elapsed or silently replace unreadable data.
+- [x] Group equivalent earlier copies, hide identical-current content and persist
+  confirmed/post-export dismissal. Bound each workspace to 10 active recovery
+  rows, 20 compact ended sessions plus current, and 100 compact dismissals;
+  prune oldest excess history. Remove acknowledged journals only when raw bytes
+  still match and retain the original legacy source. Archives are not unlimited.
 - [x] Recovery/discard decisions archive relevant evidence and explain any
   unrecoverable edits. Do not promise recovery of bytes that were never saved.
-  Failed writes, terminated tabs and unavailable storage remain tested limits.
+  Failed writes, terminated tabs and unavailable storage remain explicit limits;
+  the complete revised regression matrix is still required.
 - [x] Legacy local data is imported deliberately without overwriting it; after
   initialization, stale legacy clients or mirror writes cannot replace the
   canonical head. Older pre-upgrade tabs must close/reload.
@@ -58,8 +68,10 @@ until this contract is verified. This local repository is not a server, account,
 team workspace, cross-device sync or an authorization boundary.
 
 Required regressions include the existing grant-before-cache overwrite and its
-control, close before a delayed event, prior owner termination, missing final
-proof, pending-versus-final checkpoints, sequence mismatch, write/quota failure,
+control, close before a delayed event, real renderer termination with automatic
+saved-head/newer-checkpoint recovery, stale/equal/newer optional final bridges,
+durable dismissals, bounded histories, large-workspace quota and insecure-context
+read-only/export behavior, sequence mismatch, IDB write/quota failure,
 transaction abort, repeated lifecycle signals, StrictMode/unmount, real BFCache
 restoration, and export/manual recovery while another tab waits. The known
 failing assertion must become a real pass through corrected behavior, without
@@ -101,11 +113,13 @@ acceptable substitute for occurrence identity/consumption semantics.
   integrated implementation, while preserving historical audit reports.
 - [x] Run required clean-install, zero-warning lint, production build, full
   Vitest and dependency checks at the integrated review head. Record actual
-  counts and failures; previous counts are not acceptance for changed code.
+  counts and failures. This checked historical result predates the four review
+  corrections; a fresh run is required and previous counts do not accept changed code.
 - [x] Run Chromium and WebKit regression matrices in both themes and supported
   widths, including persistence/recovery, focused drafts, recurrence, imports,
   keyboard/touch, Schedule/Gantt, real Chromium BFCache and native desktop zoom.
-  Keep browser-specific skips and device emulation labeled accurately.
+  Keep browser-specific skips and device emulation labeled accurately. This
+  checked historical result predates the four review corrections; rerun it.
 - [ ] Inspect actual pushed-head CI attempts and retained artifacts. A green
   retry does not erase a first-attempt failure or a confirmed product defect.
 - [ ] Review the exact head and residual risks. Obtain explicit user approval
@@ -114,7 +128,7 @@ acceptable substitute for occurrence identity/consumption semantics.
   verify the resulting main with required local/CI gates and approved-head
   ancestry. Only that evidence can establish readiness to start Phase 1.
 
-### Local integrated evidence before the reduced-motion follow-up
+### Historical local evidence before reduced-motion and the four review corrections
 
 The initial complete browser matrix ran in a clean verification worktree at
 `bc9f3dc04c0c0c15ef16174de3e06f8a19c9ecd5`, with a separate fresh `npm ci`,
@@ -150,7 +164,7 @@ the two documents terminated. The corrected fixtures assert canonical storage
 and actual document closure. No runtime change, retry increase, expected-failure
 annotation or new skip was used to clear those failures.
 
-### Reduced-motion follow-up from actual CI evidence
+### Historical reduced-motion follow-up before the four review corrections
 
 At published head `6c1f084`, push CI passed both engines without retries. PR
 merge-ref CI was green but its WebKit artifact recorded **263 passed, one flaky,
