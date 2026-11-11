@@ -18,6 +18,7 @@ import { ShortcutsHelp } from './components/ui/ShortcutsHelp';
 import { CommandPalette } from './components/ui/CommandPalette';
 import { useToast } from './hooks/useToast';
 import { useReminders } from './hooks/useReminders';
+import { hasActiveOverlay } from './hooks/useEscapeClose';
 import { generateId, makeTask, defaultPriorityId } from './utils/helpers';
 import { BUCKET_COLORS, PLAN_COLORS } from './utils/colors';
 import { downloadBackup, downloadRawBackup } from './utils/backup';
@@ -110,11 +111,23 @@ function AppInner() {
   // Global keyboard shortcuts
   useEffect(() => {
     const handler = (e) => {
-      if (!canEdit) return;
+      if (!canEdit || e.defaultPrevented) return;
       const tag = document.activeElement?.tagName;
-      const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
+      const paletteShortcut = (e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey);
 
-      if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) {
+      // A modal/picker owns its keyboard interaction. In particular N must not
+      // replace the task currently named by an open deletion confirmation.
+      // Ctrl/Cmd+K still toggles the palette closed when it owns the overlay.
+      if (hasActiveOverlay()) {
+        if (paletteShortcut) {
+          e.preventDefault();
+          if (paletteOpen) setPaletteOpen(false);
+        }
+        return;
+      }
+
+      if (paletteShortcut) {
         e.preventDefault();
         setPaletteOpen(o => !o);
         return;
@@ -148,7 +161,7 @@ function AppInner() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [currentPlanId, currentView, dispatch, createTaskInFirstBucket, createBucket, canEdit]);
+  }, [currentPlanId, currentView, dispatch, createTaskInFirstBucket, createBucket, canEdit, paletteOpen]);
 
   const handleTaskClick = useCallback((task) => {
     setSelectedTaskId(task.id);
