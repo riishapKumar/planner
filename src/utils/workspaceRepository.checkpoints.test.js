@@ -28,6 +28,37 @@ async function mutate(repository, stores, work) {
 }
 
 describe('durable active checkpoints and bounded recovery', () => {
+  it('starts no new IndexedDB work during lifecycle release and preserves its last completed checkpoint', async () => {
+    const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
+    await a.checkpoint({ session: first.session, sequence: 1, wrapper: wrapper('Acknowledged checkpoint X') });
+    const db = await a.open(); const transaction = vi.spyOn(db, 'transaction');
+    h.storage.setItem = () => { throw new Error('optional exit bridge quota'); };
+    const final = a.finishSync({ session: first.session, sequence: 2, wrapper: wrapper('Unacknowledged exit Y') });
+    expect(transaction).not.toHaveBeenCalled();
+    expect(final).toMatchObject({ ok: false, optional: true, pending: null });
+    transaction.mockRestore(); const b = h.make();
+    try {
+      const next = await b.acquire({ token: 'B' });
+      expect(next.status).toBe('ready'); expect(next.wrapper).toEqual(wrapper('Acknowledged checkpoint X'));
+    } finally { await b.close(); }
+  });
+
+  it('aborts only unacknowledged in-flight work on release and cannot lose an earlier acknowledged checkpoint', async () => {
+    const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
+    await a.checkpoint({ session: first.session, sequence: 1, wrapper: wrapper('Acknowledged checkpoint X') });
+    const pending = a.checkpoint({ session: first.session, sequence: 2, wrapper: wrapper('Unacknowledged queued Y') });
+    const outcome = pending.then(() => 'accepted', () => 'aborted');
+    h.storage.setItem = () => { throw new Error('optional exit bridge quota'); };
+    a.finishSync({ session: first.session, sequence: 3, wrapper: wrapper('Unacknowledged exit Z') });
+    expect(await outcome).toBe('aborted');
+    const b = h.make();
+    try {
+      const next = await b.acquire({ token: 'B' });
+      expect(next.status).toBe('ready'); expect(next.wrapper).toEqual(wrapper('Acknowledged checkpoint X'));
+      await expect(a.checkpoint({ session: first.session, sequence: 4, wrapper: wrapper('Late A') })).rejects.toThrow(/ended/i);
+    } finally { await b.close(); }
+  });
+
   it('automatically reopens the acknowledged head after a no-edit renderer exit without any lifecycle journal', async () => {
     const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
     await a.commit({ session: first.session, sequence: 1, expectedHeadRevision: first.headRevision, wrapper: wrapper('Acknowledged X') });
@@ -156,18 +187,17 @@ describe('durable active checkpoints and bounded recovery', () => {
     finally { await b.close(); }
   });
 
-  it('creates its final IDB transaction before returning from release even if the optional journal is full', async () => {
+  it('falls back to the acknowledged head when newer exit edits cannot be journaled', async () => {
     const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
+    await a.commit({ session: first.session, sequence: 1, expectedHeadRevision: first.headRevision, wrapper: wrapper('Acknowledged X') });
     h.storage.setItem = () => { throw new Error('legacy data plus journal exceed localStorage quota'); };
-    const final = a.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('Focused final X') });
-    expect(final).toMatchObject({ ok: false, optional: true }); expect(final.pending).toBeInstanceOf(Promise);
-    await expect(a.checkpoint({ session: first.session, sequence: 2, wrapper: wrapper('New call after release') })).rejects.toThrow(/ended/i);
-    // No wait for A's acknowledgement: B's real IDB transaction serializes after
-    // the transaction already created by finishSync, rather than a JS timeout.
+    const final = a.finishSync({ session: first.session, sequence: 2, wrapper: wrapper('Unacknowledged final Y') });
+    expect(final).toMatchObject({ ok: false, optional: true, pending: null });
+    await expect(a.checkpoint({ session: first.session, sequence: 3, wrapper: wrapper('New call after release') })).rejects.toThrow(/ended/i);
     const b = h.make();
     try {
       const next = await b.acquire({ token: 'B' });
-      expect(next.wrapper).toEqual(wrapper('Focused final X')); await expect(final.pending).resolves.toMatchObject({ ok: true });
+      expect(next.status).toBe('ready'); expect(next.wrapper).toEqual(wrapper('Acknowledged X'));
     } finally { await b.close(); }
   });
 

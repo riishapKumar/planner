@@ -37,6 +37,7 @@ describe('transactional workspace authority and handoff fence', () => {
 
   it('opens B from the durable predecessor checkpoint even when its localStorage cache missed the final journal', async () => {
     const h = harness(); const a = h.make(); const first = await a.acquire({ token: 'A' });
+    await a.checkpoint({ session: first.session, sequence: 1, wrapper: wrapper('A focused final') });
     const final = a.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('A focused final') });
     const b = h.make({ storage: { ...h.storage, getItem: key => key === final.key ? null : h.storage.getItem(key) } });
     const opened = await b.acquire({ token: 'B' });
@@ -116,10 +117,11 @@ describe('transactional workspace authority and handoff fence', () => {
 
   it('reports optional journal failure without blocking a working durable checkpoint', async () => {
     const h = harness(); const repo = h.make(); const first = await repo.acquire({ token: 'A' });
+    await repo.checkpoint({ session: first.session, sequence: 1, wrapper: wrapper('New text') });
     h.storage.setItem = () => { throw new Error('quota'); };
     expect(repo.checkpointSync({ session: first.session, sequence: 1, wrapper: wrapper('New text') }).ok).toBe(false);
     const final = repo.finishSync({ session: first.session, sequence: 1, wrapper: wrapper('New text') });
-    expect(final.ok).toBe(false); expect(final.optional).toBe(true); await final.pending;
+    expect(final.ok).toBe(false); expect(final.optional).toBe(true); expect(final.pending).toBeNull();
     const next = await h.make().acquire({ token: 'B' });
     expect(next.status).toBe('ready'); expect(next.wrapper.state.title).toBe('New text');
   });

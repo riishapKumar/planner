@@ -86,7 +86,7 @@ describe('workspace repository lifecycle and independent workspace boundaries', 
     } finally { await first.close(); await successor.close(); }
   });
 
-  it.each(['existing connection', 'after transaction creation', 'while reopening'])('safely finishes or rejects a pre-release commit %s', async timing => {
+  it.each(['existing connection', 'after transaction creation', 'while reopening'])('aborts unacknowledged pre-release work %s', async timing => {
     const h = harness(); const first = h.make();
     const acquired = await first.acquire({ token: 'A' });
     let transactionCreated;
@@ -105,9 +105,9 @@ describe('workspace repository lifecycle and independent workspace boundaries', 
     const outcome = pending.then(() => 'accepted', () => 'rejected');
     if (transactionCreated) await transactionCreated;
     const final = first.finishSync({ session: acquired.session, sequence: 3, wrapper: wrapper('Final X') });
-    // Created IDB transactions can complete before the successor's fence.
-    // Calls still waiting for an open must not create new work after release.
-    expect(await outcome).toBe(timing === 'while reopening' ? 'rejected' : 'accepted');
+    // Lifecycle release aborts unacknowledged work so completion events do not
+    // run in a frozen document. A newer optional final bridge remains usable.
+    expect(await outcome).toBe('rejected');
     await expect(first.commit({ session: acquired.session, sequence: 4, expectedHeadRevision: acquired.headRevision, wrapper: wrapper('Post-release Y') })).rejects.toThrow(/ended/i);
     expect(h.storage.getItem(final.key)).toBe(final.raw);
     const successor = h.make();

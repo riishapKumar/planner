@@ -120,8 +120,8 @@ export function createWorkspaceRepository({
       try { work(Object.fromEntries(['heads', 'sessions', 'recoveries'].map(name => [name, tx.objectStore(name)])), value => { result = value; }, guard, abort); }
       catch (error) { abort(error); }
     });
-    // Lifecycle capture must be able to CREATE its final transaction before
-    // returning to the browser, without awaiting even an already-open promise.
+    // Active checkpoints can start immediately on an open connection. Lifecycle
+    // release deliberately does not start transactions in a freezing document.
     return connection ? run(connection) : open().then(run);
   };
 
@@ -323,23 +323,18 @@ export function createWorkspaceRepository({
 
   const finishSync = ({ session, sequence, wrapper }) => {
     if (!session || finalWritten.has(session.token)) return { ok: false, reason: 'This writer session has already ended.' };
-    // Start the last IDB checkpoint synchronously while this connection exists.
-    // The browser may still kill it before completion, so the optional journal
-    // can retain newer unacknowledged edits; neither channel is a crash guarantee.
-    const pending = connection ? track(checkpoint({ session, sequence, wrapper })) : null;
-    if (pending) void pending.catch(() => {});
     finalWritten.add(session.token);
     const key = finalJournalKey(workspaceId, session.token);
     const raw = JSON.stringify({ protocol: 1, final: true, workspaceId, token: session.token, generation: session.generation, baseRevision: session.baseRevision, sequence, wrapper });
     let result;
     try { if (!storage) throw failure('Synchronous recovery storage is unavailable.'); storage.setItem(key, raw); result = { ok: true, key, raw }; }
     catch (error) { result = { ok: false, key, raw, error, reason: 'Final edits could not be journaled. Export the in-memory workspace before leaving.' }; }
-    // close() aborts startup/cancel work. Lifecycle release instead lets existing
-    // transactions finish: their session fence prevents any successor overwrite.
+    // Keep the freezing document quiet: pending IDB completion events can evict
+    // it from BFCache. Completed checkpoints remain durable; newer exit edits
+    // rely on this optional synchronous bridge until another IDB acknowledgement.
     unpublishedSession = null;
-    ++openingEpoch;
-    connection?.close(); connection = null; opening = null;
-    return { ...result, optional: true, pending };
+    close();
+    return { ...result, optional: true, pending: null };
   };
 
   const resolveInterrupted = async ({ predecessor, journalHint } = {}) => {
